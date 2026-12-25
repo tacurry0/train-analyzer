@@ -65,7 +65,7 @@ class TrainWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
-        views.setTextViewText(R.id.widget_label, "${Prefs.origin(context)} → ${Prefs.destination(context)}")
+        views.setTextViewText(R.id.widget_line, "${Prefs.origin(context)} → ${Prefs.destination(context)}")
         return views
     }
 
@@ -80,25 +80,46 @@ class TrainWidgetProvider : AppWidgetProvider() {
                 val depart = json.optString("depart", "--:--")
                 val arrive = json.optString("arrive", "--:--")
                 val delayMax = json.optInt("delayMax", 0)
-                updated.setTextViewText(R.id.widget_label, json.optString("label", "いつもの電車"))
-                updated.setTextViewText(
-                    R.id.widget_main,
-                    if (delayMax > 0) "${depart}発 ⚠️最大${delayMax}分遅れ" else "${depart}発 定刻"
-                )
+                val legs = json.optJSONArray("legs")
+                val firstLeg = legs?.optJSONObject(0)
                 val trains = json.optJSONArray("trains")
-                val lines = mutableListOf<String>()
-                if (json.has("duration") && !json.isNull("duration")) {
-                    lines.add("${arrive}着（目安・所要${json.optInt("duration")}分・乗換${json.optInt("transfers")}回）")
-                }
-                if (trains != null) {
-                    for (i in 0 until minOf(2, trains.length())) {
-                        val t = trains.getJSONObject(i)
-                        val delay = if (t.isNull("delay")) "遅れ不明"
-                            else if (t.optInt("delay") > 0) "約${t.optInt("delay")}分遅れ" else "定刻"
-                        lines.add("${t.optString("depart")} ${t.optString("kind")} ${t.optString("end")}行き $delay")
+                val next = trains?.optJSONObject(0)
+                if (json.has("minutesUntil") && !json.isNull("minutesUntil"))
+                    updated.setTextViewText(R.id.widget_count, json.optInt("minutesUntil").toString())
+                updated.setTextViewText(R.id.widget_code, firstLeg?.optString("code", "") ?: "")
+                val direction = listOfNotNull(
+                    firstLeg?.optString("to")?.takeIf { it.isNotEmpty() },
+                    json.optString("label").substringAfter("→ ").takeIf { it.isNotEmpty() }
+                ).distinct().joinToString("・")
+                updated.setTextViewText(
+                    R.id.widget_line,
+                    "${firstLeg?.optString("line", "") ?: ""}  ${direction}方面"
+                )
+                val kindEnd = listOfNotNull(
+                    next?.optString("kind")?.takeIf { it.isNotEmpty() },
+                    next?.optString("end")?.takeIf { it.isNotEmpty() }?.plus("行き")
+                ).joinToString(" ")
+                updated.setTextViewText(R.id.widget_main, "$depart発 ${kindEnd}")
+                updated.setTextViewText(
+                    R.id.widget_detail,
+                    when {
+                        delayMax > 0 -> "⚠️ 最大${delayMax}分遅れ　$arrive着（目安・所要${json.optInt("duration")}分）"
+                        else -> "定刻　$arrive着（目安・所要${json.optInt("duration")}分・乗換${json.optInt("transfers")}回）"
                     }
+                )
+                val around = json.optJSONArray("around")
+                val names = (0 until (around?.length() ?: 0)).map { around!!.optString(it) }
+                val loc = next?.optString("loc", "") ?: ""
+                val progress = when {
+                    names.size == 3 && names[1].isNotEmpty() ->
+                        "${names[0]} ── ● ── 【${names[1]}】 ── ○ ── ${names[2]}"
+                    loc.isNotEmpty() -> "現在地: ${loc}"
+                    else -> ""
                 }
-                updated.setTextViewText(R.id.widget_detail, lines.joinToString("\n"))
+                updated.setTextViewText(
+                    R.id.widget_progress,
+                    if (loc.isNotEmpty() && names.size == 3) "${progress}　(${loc})" else progress
+                )
             }.onFailure {
                 updated.setTextViewText(R.id.widget_main, "取得できません")
                 updated.setTextViewText(R.id.widget_detail, "↻を押して再試行してください")
