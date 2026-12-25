@@ -17,7 +17,7 @@ export function observations(part,now=Date.now()){
  const samples=[];
  if(!part?.rows||service(part.ts).ymd!==service(now).ymd)return samples;
  for(const t of [...(part.inTransit||[]),...part.rows]){
-  if(!t.number||!t.at||!(t.until>now)||!Number.isSafeInteger(t.delay)||t.delay<0)continue;
+  if(t.cancelled===true||!t.number||!t.at||!(t.until>now)||!Number.isSafeInteger(t.delay)||t.delay<0)continue;
   samples.push(t);
  }
  return samples.sort((x,y)=>y.delay-x.delay||x.time-y.time);
@@ -33,15 +33,21 @@ export function connections(parts,choices=[],now=Date.now(),buffer=0){
   let aboard=null;
   if(after!==null&&part?.rows&&service(part.ts).ymd===day.ymd){
    const current=part.inTransit||[];
+   const cancelled=t=>t.cancelled===true&&t.at&&t.until>now;
+   let revoked=current.some(t=>cancelled(t)&&identify(t,day)===key);
    for(const t of current)if(t.until>now)nextExpiry=Math.min(nextExpiry,t.until);
    for(const source of part.rows){
     if(source.at&&source.until>now)nextExpiry=Math.min(nextExpiry,source.until);
+    if(cancelled(source)){
+     if(identify(source,day)===key)revoked=true;
+     continue;
+    }
     const t=estimate(source,day,now);
     if(t.depart>=after)rows.push(t);
    }
    // An explicitly selected first train remains the reference after boarding.
    // Use a live in-transit match when available and discard expired delays.
-   if(index===0&&choice?.id&&!rows.some(t=>t.id===key)){
+   if(!revoked&&index===0&&choice?.id&&!rows.some(t=>t.id===key)){
     const live=current.find(t=>identify(t,day)===key);
     const source=live||choice;
     const t=estimate(source,day,now);

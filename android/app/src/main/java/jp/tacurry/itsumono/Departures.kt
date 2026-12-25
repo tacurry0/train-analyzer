@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.util.Locale
 
 const val SITE = "https://train-analyzer.tacurry.workers.dev"
-private val tokyo = ZoneId.of("Asia/Tokyo")
+internal val tokyo = ZoneId.of("Asia/Tokyo")
 fun minute(ms: Long): Int {
     val t = Instant.ofEpochMilli(ms).atZone(tokyo)
     return (if (t.hour < 3) t.hour + 24 else t.hour) * 60 + t.minute
@@ -32,7 +32,7 @@ data class Line(val obj: JSONObject) {
         val list = ahead(from,dir).map { stops[it] }
         val major = list.filter { it in hubs }
         val key=if(id=="JR-East.ChuoRapid"&&"新宿" in list)"新宿" else major.firstOrNull()
-        val names = if(loop) major.take(2) else listOfNotNull(key,list.lastOrNull()).distinct()
+        val names = if(loop) major.filter { it!="高田馬場" }.take(2) else listOfNotNull(key,list.lastOrNull()).distinct()
         return names.ifEmpty { list.take(1) }.joinToString("・")+"方面"
     }
 }
@@ -53,14 +53,22 @@ data class Config(val line:Line,val from:Int,val dir:Int,val walk:Int=0,val read
     }
 }
 data class Departure(val time:Int,val depart:Int,val arrival:Int?,val kind:String,val end:String,
-                     val loc:String,val estimated:Boolean)
-data class Result(val trains:List<Departure>,val kinds:List<String>,val fallback:Boolean=false,val error:String="")
+                     val loc:String,val estimated:Boolean,val delayKnown:Boolean=false,
+                     val validUntil:Long=0,val cancelled:Boolean=false,val subMinute:Boolean=false) {
+    val onTime get()=delayKnown && time==depart && !cancelled && !subMinute
+    val delayed get()=delayKnown && time!=depart && !cancelled
+    fun at(now:Long):Departure = if(validUntil>now) this else copy(
+        depart=time,arrival=arrival?.minus(depart-time),delayKnown=false,loc="",cancelled=false,subMinute=false,validUntil=0)
+}
+data class Result(val trains:List<Departure>,val kinds:List<String>,val fallback:Boolean=false,val error:String="",val stamp:Long=System.currentTimeMillis(),val failed:Boolean=false)
 fun select(c:Config,raw:List<JSONObject>,now:Long):List<Departure> {
     val threshold = c.cutoff(now)
     return raw.mapNotNull { t ->
         val live = t.optLong("until",0)>now && t.optLong("at",0)>0
         val time = t.getInt("time")
-        val delay = if(live) t.optInt("delay",0).coerceAtLeast(0) else 0
+        val rawDelay=(t.opt("delay") as? Number)?.toDouble()
+        val delayKnown = live && rawDelay!=null && rawDelay>=0 && rawDelay%1==0.0
+        val delay = if(delayKnown) t.getInt("delay") else 0
         val kind = t.optString("kind","")
         val end = t.optString("end","").ifBlank { "行先不明" }
         val arrival = if(t.isNull("arrival")) null else t.getInt("arrival")+delay
@@ -68,7 +76,8 @@ fun select(c:Config,raw:List<JSONObject>,now:Long):List<Departure> {
             (c.kinds.isNotEmpty() && kind !in c.kinds) ||
             (c.noPaid && (isPremium(c.line.id,kind)||t.optBoolean("paid")))) null
         else Departure(time,time+delay,arrival,kind,end,if(live)t.optString("loc","") else "",
-            t.optBoolean("approx")||t.optBoolean("departureProxy"))
+            t.optBoolean("approx")||t.optBoolean("departureProxy"),delayKnown,
+            if(live)t.getLong("until") else 0,live&&t.optBoolean("cancelled"),delayKnown&&delay==0&&t.optInt("seconds") in 1..59)
     }.sortedWith(compareBy<Departure>{ if(c.to!=null)it.arrival else it.depart }.thenBy{it.depart}).take(c.limit)
 }
 
@@ -76,24 +85,26 @@ object RailApi {
     fun get(path:String):String {
         val connection = URL("$SITE/api/$path").openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout=3500
-            connection.readTimeout=5500
+            connection.connectTimeout=2600
+            connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","itsumono-android/1.2")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/1.3")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
+    @Volatile private var retryNewApiAt=0L
     fun load(c:Config):Result {
-        val root=try {
+        val root=if(System.currentTimeMillis()<retryNewApiAt)null else try {
             JSONObject(get("widget?"+c.query()))
         } catch(e:java.io.IOException) {
             if(e.message!="HTTP 404")throw e
+            retryNewApiAt=System.currentTimeMillis()+300000
             null
         }
         if(root!=null && root.has("threshold")) {
             return Result(select(c,root.getJSONArray("rows").objects(),System.currentTimeMillis()),
-                root.getJSONArray("kinds").strings())
+                root.getJSONArray("kinds").strings(),failed=root.optString("unavailable")=="live")
         }
         // Older Workers serve stop pairs only. Merge local and express stopping points.
         val ahead=c.line.ahead(c.from,c.dir)
@@ -114,6 +125,6 @@ object RailApi {
         val rows=bodies.flatMap { it.getJSONArray("rows").objects() }
             .filter { c.to==null || !it.optBoolean("approx") }
             .distinctBy { listOf(it.optString("number"),it.optString("time"),it.optString("kind"),it.optString("end")) }
-        return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.getString("kind")}.distinct(),true)
+        return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.getString("kind")}.distinct(),true,failed=bodies.size<stops.size||bodies.any{it.optString("unavailable")=="live"})
     }
 }

@@ -158,3 +158,22 @@ test('通知の対象時間帯と再通知の判定',()=>{
  assert.equal(shouldNotify({max:5},{known:2,count:0,max:0},3),true);
  assert.equal(shouldNotify({max:5},{known:0,count:0,max:0},3),false);
 });
+
+test('列車位置の取得だけでは定刻にならず、期限切れのチェックも残さない',()=>{
+ const observed={...trip(502,520,0),seconds:0};
+ const posOnly={...trip(503,521,null),loc:'巣鴨 → 大塚'};
+ const stale={...trip(504,522,0),until:now};
+ const part={ts:now,rows:[observed,posOnly,stale]};
+ const rows=connections([part],[],now).stages[0].rows;
+ assert.deepEqual(rows.map(t=>t.delay),[0,null,null]);
+ assert.equal(rows[1].loc,'巣鴨 → 大塚');
+ assert.equal(rows[2].loc,'位置未確認');
+ assert.equal(connections([part],[],now+90001).stages[0].picked.delay,null);
+});
+test('明示された運休便を選択済みでも乗り継ぎの基準から外す',()=>{
+ const a={...trip(500,520,0),cancelled:true};
+ const b=trip(505,525,0);
+ const part={ts:now,rows:[a,b]};
+ const pinned=connections([{...part,rows:[{...a,cancelled:false}]}],[],now).stages[0].picked;
+ assert.equal(connections([part],[pinned],now).stages[0].picked.time,505);
+});
