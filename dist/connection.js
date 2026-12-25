@@ -24,9 +24,9 @@ export function observations(part,now=Date.now()){
 }
 
 // Times are minutes on the service day, including hours after midnight.
-export function connections(parts,choices=[],now=Date.now()){
+export function connections(parts,choices=[],now=Date.now(),buffer=0){
  const day=service(now);
- let threshold=day.minute,nextExpiry=Infinity;
+ let threshold=day.minute,prevArrive=null,nextExpiry=Infinity;
  const stages=parts.map((part,index)=>{
   const after=threshold,rows=[],choice=choices[index];
   const key=typeof choice==='string'?choice:choice?.id;
@@ -54,8 +54,10 @@ export function connections(parts,choices=[],now=Date.now()){
   rows.sort((a,b)=>a.depart-b.depart||a.time-b.time);
   if(aboard)rows.unshift(aboard);
   const picked=rows.find(r=>r.id===key)||rows[0]||null;
-  threshold=picked?.arrive??null;
-  return {after,rows,picked};
+  const arrive=prevArrive;
+  prevArrive=picked?.arrive??null;
+  threshold=prevArrive===null?null:prevArrive+buffer;
+  return {after,arrive,rows,picked};
  });
  return {stages,nextExpiry};
 }

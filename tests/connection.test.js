@@ -87,3 +87,31 @@ test('JRと都営の駅を統合し範囲外を拒否',async t=>{
  assert.equal((await railDepartures(new Request('https://test.example/api/departures?line=Toei.Shinjuku&from=0&to=2'),{})).status,400);
  assert.ok(urls.includes('api-public.odpt.org'));
 });
+
+test('乗り換え最低分数より短い接続は候補から外す',()=>{
+ const {stages}=connections([first,second],[],now,3);
+ assert.equal(stages[1].arrive,507);
+ assert.equal(stages[1].after,510);
+ assert.ok(stages[1].rows.every(t=>t.depart>=510));
+ assert.equal(stages[1].picked.depart,511);
+});
+
+import {makeGraph,mergeLegs} from '../dist/network.js';
+test('同一路線の経由駅は乗り換えに数えず区間を割らない',()=>{
+ const merged=mergeLegs([
+  {line:'TokyoMetro.Tozai',from:0,to:2,a:'a',b:'c',cost:20},
+  {line:'TokyoMetro.Tozai',from:2,to:4,a:'c',b:'e',cost:20},
+  {line:'Toei.Shinjuku',from:0,to:1,a:'e',b:'f',cost:15}
+ ]);
+ assert.equal(merged.length,2);
+ assert.deepEqual([merged[0].from,merged[0].to,merged[0].b],[0,4,'e']);
+ const lines=[
+  {id:'TokyoMetro.Tozai',name:'東西線',code:'T',color:'#009bbf',stops:[['A','甲'],['B','乙'],['C','丙'],['D','丁']]},
+  {id:'Toei.Shinjuku',name:'新宿線',code:'S',color:'#6cbb5a',stops:[['D','丁'],['E','戊']]}
+ ];
+ const graph=makeGraph(lines);
+ const paths=graph.search('甲','戊','乙');
+ assert.ok(paths.length);
+ for(const path of paths)for(let i=1;i<path.length;i++)assert.notEqual(path[i].line,path[i-1].line);
+ assert.equal(paths[0].length,2);
+});

@@ -77,7 +77,7 @@ export function board(trips,live,ts){
  }
  return result;
 }
-export function describe(t){return t.delay===null?'未取得':t.delay?'約'+t.delay+'分遅れ':t.seconds?'1分未満':'定刻'}
+export function describe(t){return t.delay===null?'遅れ不明':t.delay?'約'+t.delay+'分遅れ':t.seconds?'1分未満':'定刻'}
 export function changes(previous,rows,limit){
  const next=new Map(previous),events=[];
  for(const t of rows){

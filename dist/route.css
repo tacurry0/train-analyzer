@@ -269,3 +269,6 @@ button.departure:focus-visible{outline-offset:-3px}
 .routeAlert summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-bottom:4px}
 .routeAlert[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
 .routeAlert p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7;margin:10px 0;color:inherit}
+
+.tripSummary{font-weight:650;white-space:nowrap}
+#choices small.choiceSummary{font-weight:650}

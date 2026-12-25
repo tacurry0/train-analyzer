@@ -73,7 +73,8 @@ export function makeGraph(lines){
   return [first,...direct(a,b).map(t=>[t]),...others.filter(path=>path&&score(path)<=score(first)*1.65+8)];
  }
  function search(a,b,via=''){
-  const variants=via?choices(a,via).flatMap(one=>choices(via,b).map(two=>one.concat(two))):choices(a,b);
+  const raw=via?choices(a,via).flatMap(one=>choices(via,b).map(two=>one.concat(two))):choices(a,b);
+  const variants=raw.map(mergeLegs);
   const seen=new Set(),result=[];
   for(const legs of variants.sort((a,b)=>score(a)-score(b))){
    const id=legs.map(l=>[l.line,l.a,l.b].join('/')).join('|');if(seen.has(id))continue;
@@ -82,6 +83,18 @@ export function makeGraph(lines){
   return result.slice(0,8);
  }
  return {stations,byId,suggest,search};
+}
+// A via station on the same line is a pass-through, not a transfer:
+// merge adjacent legs of one line running in the same direction.
+export function mergeLegs(legs){
+ const out=[];
+ for(const leg of legs){
+  const prev=out.at(-1);
+  if(prev&&prev.line===leg.line&&prev.b===leg.a&&prev.to===leg.from&&Math.sign(prev.to-prev.from)===Math.sign(leg.to-leg.from))
+   out[out.length-1]={...prev,to:leg.to,b:leg.b,cost:prev.cost+leg.cost-14};
+  else out.push({...leg});
+ }
+ return out;
 }
 const score=legs=>legs.reduce((n,l)=>n+l.cost,0);
 

@@ -52,7 +52,8 @@
 <label class="check"><input type="checkbox" id="skip">祝日を除く</label>
 <fieldset><legend>各区間の発車予定時刻（日本時間）</legend><div class="range"><input id="start" type="time" required aria-label="開始時刻">〜<input id="end" type="time" required aria-label="終了時刻"></div></fieldset>
 <fieldset><legend>通知する遅れの基準</legend><div id="limits" class="segments"></div></fieldset>
-<p>東京メトロ・西武は分単位の通知対象外です。指定した区間と時間帯の列車をまとめて確認します。通知した遅れから3分以上の変化と、定刻への復帰もお知らせします。</p>
+<fieldset><legend>乗り換えに必要な時間</legend><div id="transfers" class="segments"></div><p>到着からこの分数以上あく便だけを乗り継ぎ候補にします。</p></fieldset>
+<p>東京メトロ・西武は遅れの分数が提供されないため、遅れ通知の対象外です。指定した区間と時間帯の列車をまとめて確認します。通知した遅れから3分以上の変化と、定刻への復帰もお知らせします。</p>
 <p class="error" id="error" role="alert"></p><button class="primary" type="submit">設定を保存</button></div>
 </form></dialog>
 <script type="module" src="./route.js"></script></body></html>
