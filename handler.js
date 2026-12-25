@@ -1,6 +1,8 @@
 export default {
  async fetch(req,env,ctx){
   const path=new URL(req.url).pathname;
+  if(path==='/api/android/config'&&req.method==='GET')return androidConfig(req,env);
+  if(path==='/api/android/alerts'&&['POST','DELETE'].includes(req.method))return androidAlerts(req,env);
   if(path==='/api/lines')return railCatalog(req,env);
   if(path==='/api/departures')return railDepartures(req,env);
   if(path==='/api/widget')return railWidget(req,env);
@@ -17,5 +19,5 @@ export default {
    'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
   }});
  },
- async scheduled(event,env,ctx){ctx.waitUntil(checkSubscriptions(env))}
+ async scheduled(event,env,ctx){ctx.waitUntil(checkSubscriptions(env));ctx.waitUntil(checkAndroid(env))}
 };

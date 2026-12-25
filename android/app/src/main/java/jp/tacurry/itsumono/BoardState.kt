@@ -4,11 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
-private fun Config.json()=JSONObject().put("line",line.obj).put("from",from).put("dir",dir)
+internal fun Config.json()=JSONObject().put("line",line.obj).put("from",from).put("dir",dir)
     .put("walk",walk).put("ready",ready).put("to",to?:-1).put("mode",mode)
     .put("kinds",JSONArray(kinds.toList())).put("noPaid",noPaid).put("limit",limit)
 
-private fun JSONObject.config()=Config(Line(getJSONObject("line")),getInt("from"),getInt("dir"),
+internal fun JSONObject.config()=Config(Line(getJSONObject("line")),getInt("from"),getInt("dir"),
     optInt("walk"),optLong("ready"),optInt("to",-1).takeIf { it>=0 },optInt("mode",2),
     optJSONArray("kinds")?.strings()?.toSet()?:emptySet(),optBoolean("noPaid"),optInt("limit",2))
 

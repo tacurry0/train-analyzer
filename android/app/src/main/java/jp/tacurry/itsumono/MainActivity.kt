@@ -36,10 +36,12 @@ class MainActivity : Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         Boards.migrate(this)
+        AlertTimer.reschedule(this)
+        CloudAlerts.sync(this)
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff101620.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.3"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.4"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -53,6 +55,12 @@ class MainActivity : Activity() {
                         return true
                     }
                     when(u.path){
+                        "/android-notifications"->{
+                            v.evaluateJavascript("window.trainNotificationRoutes?.()"){json->
+                                RouteChoices.update(json?:"")
+                                if(!isFinishing&&!isDestroyed)startActivity(Intent(this@MainActivity,AlertsActivity::class.java))
+                            }
+                        }
                         "/android-widgets"-> startActivity(Intent(this@MainActivity,WidgetActivity::class.java))
                         "/android-board-on"->wide(true)
                         "/android-board-off"->wide(false)

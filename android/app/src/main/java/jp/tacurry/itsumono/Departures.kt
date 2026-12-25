@@ -54,15 +54,15 @@ data class Config(val line:Line,val from:Int,val dir:Int,val walk:Int=0,val read
 }
 data class Departure(val time:Int,val depart:Int,val arrival:Int?,val kind:String,val end:String,
                      val loc:String,val estimated:Boolean,val delayKnown:Boolean=false,
-                     val validUntil:Long=0,val cancelled:Boolean=false,val subMinute:Boolean=false) {
+                     val validUntil:Long=0,val cancelled:Boolean=false,val subMinute:Boolean=false,val number:String="") {
     val onTime get()=delayKnown && time==depart && !cancelled && !subMinute
     val delayed get()=delayKnown && time!=depart && !cancelled
     fun at(now:Long):Departure = if(validUntil>now) this else copy(
         depart=time,arrival=arrival?.minus(depart-time),delayKnown=false,loc="",cancelled=false,subMinute=false,validUntil=0)
 }
 data class Result(val trains:List<Departure>,val kinds:List<String>,val fallback:Boolean=false,val error:String="",val stamp:Long=System.currentTimeMillis(),val failed:Boolean=false)
-fun select(c:Config,raw:List<JSONObject>,now:Long):List<Departure> {
-    val threshold = c.cutoff(now)
+fun select(c:Config,raw:List<JSONObject>,now:Long,minimum:Int=c.cutoff(now)):List<Departure> {
+    val threshold = minimum
     return raw.mapNotNull { t ->
         val live = t.optLong("until",0)>now && t.optLong("at",0)>0
         val time = t.getInt("time")
@@ -77,7 +77,7 @@ fun select(c:Config,raw:List<JSONObject>,now:Long):List<Departure> {
             (c.noPaid && (isPremium(c.line.id,kind)||t.optBoolean("paid")))) null
         else Departure(time,time+delay,arrival,kind,end,if(live)t.optString("loc","") else "",
             t.optBoolean("approx")||t.optBoolean("departureProxy"),delayKnown,
-            if(live)t.getLong("until") else 0,live&&t.optBoolean("cancelled"),delayKnown&&delay==0&&t.optInt("seconds") in 1..59)
+            if(live)t.getLong("until") else 0,live&&t.optBoolean("cancelled"),delayKnown&&delay==0&&t.optInt("seconds") in 1..59,t.optString("number",""))
     }.sortedWith(compareBy<Departure>{ if(c.to!=null)it.arrival else it.depart }.thenBy{it.depart}).take(c.limit)
 }
 
@@ -88,7 +88,7 @@ object RailApi {
             connection.connectTimeout=2600
             connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/1.3")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/1.4")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }

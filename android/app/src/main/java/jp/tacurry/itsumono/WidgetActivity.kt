@@ -13,54 +13,31 @@ import android.widget.*
 import org.json.JSONArray
 import kotlin.concurrent.thread
 
-class WidgetActivity:Activity(){
-    private val mint=0xff5ee5c0.toInt()
-    private val muted=0xffb9c8d6.toInt()
-    private val ink=0xff0b141d.toInt()
+class WidgetActivity:BoardActivity(){
     private var catalog=listOf<Line>()
     private var settingsDialog:AlertDialog?=null
     private var target=0
     private var editing=false
-    private fun dp(n:Int)=(resources.displayMetrics.density*n).toInt()
-    private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
-    private fun panel(color:Int,r:Int=12)=GradientDrawable().also{it.setColor(color);it.cornerRadius=dp(r).toFloat()}
-    private fun stack()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-    private fun row()=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-    private fun LinearLayout.gap(n:Int=12){addView(Space(context),dp(n),dp(n))}
-    private fun LinearLayout.fill(v:View){addView(v,LinearLayout.LayoutParams(0,-2,1f))}
-    private fun button(label:String,primary:Boolean=false,action:()->Unit)=Button(this).apply{
-        isAllCaps=false;text=label;textSize=14f;typeface=Typeface.DEFAULT_BOLD
-        setTextColor(if(primary)ink else Color.WHITE)
-        background=panel(if(primary)mint else 0xff263645.toInt(),9)
-        setPadding(dp(8),dp(9),dp(8),dp(9));minHeight=dp(46);minimumWidth=0;minWidth=0
-        setOnClickListener{action()}
-    }
-    private fun label(s:String,size:Int=14,col:Int=muted,bold:Boolean=false)=TextView(this).apply{
-        text=s;textSize=size.toFloat();setTextColor(col)
-        if(bold)typeface=Typeface.DEFAULT_BOLD
-        setLineSpacing(dp(3).toFloat(),1f)
-    }
-    private fun page(title:String):LinearLayout{
-        val root=stack().apply{insetSystemBars()}
-        val top=row()
-        top.setPadding(dp(12),dp(10),dp(16),dp(10))
-        top.addView(button("‹  戻る"){back()});top.gap()
-        top.fill(label(title,19,Color.WHITE,true))
-        root.addView(top)
-        val body=stack().apply{setPadding(dp(16),dp(10),dp(16),dp(24))}
-        root.addView(ScrollView(this).apply{addView(body)},-1,-1)
-        setContentView(root)
-        return body
-    }
     private fun Config.description()=station+"駅  "+line.code+"  "+line.name+"\n"+line.direction(from,dir)+"  ·  "+
-        listOf("時刻表","接近案内","自動切替")[mode]+(if(walk>0)"  ·  徒歩"+walk+"分" else "")
-    private fun back(){if(target>0||!editing)finish() else listBoards()}
+        listOf("時刻表","接近案内","自動切替")[mode]
+    override fun back(){if(target>0||intent.action==Intent.ACTION_PICK||!editing)finish() else listBoards()}
     @Deprecated("Widget editor navigation")
     override fun onBackPressed()=back()
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         Boards.migrate(this)
-        if(intent.action==AppWidgetManager.ACTION_APPWIDGET_CONFIGURE){
+        if(intent.action==Intent.ACTION_PICK&&callingPackage==packageName){
+            editing=true
+            val body=page("通知する駅")
+            val pick=button("駅・路線・方面を選択",true){
+                edit(Boards.draft(this)?.main){s->
+                    setResult(RESULT_OK,Intent().putExtra("selection",Profile(s).encode()))
+                    finish()
+                }
+            }
+            body.addView(pick,-1,-2)
+            pick.performClick()
+        }else if(intent.action==AppWidgetManager.ACTION_APPWIDGET_CONFIGURE){
             target=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,0)
             setResult(RESULT_CANCELED)
             if(target<=0 || AppWidgetManager.getInstance(this).getAppWidgetInfo(target)?.provider!=Boards.component(this)){
@@ -96,13 +73,21 @@ class WidgetActivity:Activity(){
                 if(Boards.cached(this,id,s,now)?.fallback==true){
                     card.addView(label("区間ごとのデータを使用中です。一部の便が表示されない場合があります。",12));card.gap()
                 }
+                card.addView(button("この発車標から通知を作成"){
+                    startActivity(Intent(this,AlertsActivity::class.java).putExtra("widgetId",id))
+                },-1,-2);card.gap()
                 if(s.walk>0){
                     card.addView(button(if(s.ready==0L)"駅に向かう" else hm(minute(s.ready))+" 駅着の固定を解除"){
                         val t=System.currentTimeMillis()
                         val current=p.active(t)
                         val ready=if(current.ready>0)0 else t+60000L*current.walk
                         Boards.save(this,id,p.change(t,current.copy(ready=ready)))
-                        TrainWidgetProvider.refresh(this,id);listBoards()
+                        TrainWidgetProvider.refresh(this,id)
+                        if(ready>0){
+                            val i=Intent(this,AlertsActivity::class.java).putExtra("rideWidget",id)
+                            startActivity(i)
+                        }
+                        listBoards()
                     },-1,-2);card.gap()
                 }
             }
@@ -258,7 +243,7 @@ class WidgetActivity:Activity(){
         val direction=spinner("方面")
         val mode=spinner("表示",listOf("時刻表","接近案内","自動切替（発車5分前から接近案内）"),old?.mode?:2)
         val count=spinner("時刻表の表示本数",listOf("1本","2本","3本"),(old?.limit?:2)-1)
-        title("駅までの徒歩時間（0〜60分）")
+        title("駅までの時間（分）")
         val walk=EditText(this).apply {
             inputType=InputType.TYPE_CLASS_NUMBER;setText((old?.walk?:0).toString());setSelectAllOnFocus(true)
             form.addView(this)

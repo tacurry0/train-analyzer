@@ -92,7 +92,38 @@ function editRoute(open){
 $('change').onclick=()=>editRoute($('editor').hidden);
 $('trip').onclick=()=>{if(selected)$('change').click()};
 $('preferences').onclick=()=>$('preferencesPanel').showModal();
-$('bell').onclick=()=>$('notifications').showModal();
+function openNotifications(){
+ if(native)location.href='/android-notifications';
+ else $('notifications').showModal();
+}
+$('bell').onclick=openNotifications;
+if(native){
+ $('bell').setAttribute('aria-label','通知センター');
+ $('prefs').textContent='乗り換え時間などの設定';
+ $('prefs').before(btn('通知センター',openNotifications,'primary'));
+ $('prefs').className='outline';
+ // Construct a small route snapshot only for the locally bundled Android screen.
+ window.trainNotificationRoutes=()=>{
+  const routes=[],lines={};
+  const add=(title,path,fixed=[])=>{
+   if(!path?.length||path.length>6)return;
+   const entries=path.map((l,i)=>{
+    const line=getLine(l), t=fixed[i];
+    lines[l.line]={id:line.id,name:line.name,code:line.code,color:line.color,stops:line.stops};
+    return {line:l.line,from:l.from,to:l.to,pin:t?[t.time,t.number||'',t.end||'行先不明'].join('/'):''};
+   });
+   routes.push({title,legs:entries});
+  };
+  if(graph&&selected)add(label(selected),legs,trainChoices);
+  const hasCurrent=routes.length>0;
+  if(graph)for(const q of bookmarks.filter(jrRoute).slice(0,39)){
+   const paths=graph.search(q.a,q.b,q.via);
+   const path=paths.find(a=>sig(a)===q.id)||paths[0];
+   if(path)add(label(q),path);
+  }
+  return {routes,lines,hasCurrent,transfer:p.transfer};
+ };
+}
 $('widgets').onclick=()=>{
  if(native)location.href='/android-widgets';
  else $('widgetHelp').showModal();
@@ -556,6 +587,7 @@ async function postSubscription(sub){
  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'登録に失敗しました。');
 }
 async function syncPush(){
+ if(native)return;
  try{
   const sub=await currentSubscription();
   if(sub&&legs.length&&selected)await postSubscription(sub);
@@ -607,7 +639,7 @@ $('pushTest').onclick=async()=>{
   $('feedback').textContent=e.message||'テスト通知を送れませんでした。';
  }
 };
-refreshPushUI();
+if(!native)refreshPushUI();
 
 // ---- PWA install prompt ----
 let installPrompt=null;
