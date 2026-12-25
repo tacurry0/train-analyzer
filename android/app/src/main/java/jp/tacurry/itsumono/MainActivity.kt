@@ -43,8 +43,8 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
+            this.settings.javaScriptEnabled = true
+            this.settings.domStorageEnabled = true
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
             loadUrl(Prefs.SITE)

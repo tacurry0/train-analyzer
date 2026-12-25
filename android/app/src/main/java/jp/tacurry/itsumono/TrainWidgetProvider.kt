@@ -83,12 +83,12 @@ class TrainWidgetProvider : AppWidgetProvider() {
                 updated.setTextViewText(R.id.widget_label, json.optString("label", "いつもの電車"))
                 updated.setTextViewText(
                     R.id.widget_main,
-                    if (delayMax > 0) "$depart発 ⚠️最大${delayMax}分遅れ" else "$depart発 定刻"
+                    if (delayMax > 0) "${depart}発 ⚠️最大${delayMax}分遅れ" else "${depart}発 定刻"
                 )
                 val trains = json.optJSONArray("trains")
                 val lines = mutableListOf<String>()
                 if (json.has("duration") && !json.isNull("duration")) {
-                    lines.add("$arrive着（目安・所要${json.optInt("duration")}分・乗換${json.optInt("transfers")}回）")
+                    lines.add("${arrive}着（目安・所要${json.optInt("duration")}分・乗換${json.optInt("transfers")}回）")
                 }
                 if (trains != null) {
                     for (i in 0 until minOf(2, trains.length())) {
