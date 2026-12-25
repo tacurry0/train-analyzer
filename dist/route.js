@@ -500,9 +500,9 @@ $('pushTest').onclick=async()=>{
  try{
   const sub=await currentSubscription();
   if(!sub)throw Error('先に通知を有効化してください。');
-  const res=await fetch('./api/test-push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})});
+  const res=await fetch('./api/test-push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint,delaySeconds:30})});
   const body=await res.json().catch(()=>({}));
-  $('feedback').textContent=res.ok&&body.ok?'テスト通知を送りました。':'テスト通知を送れませんでした（'+(body.error||body.status||res.status)+'）。';
+  $('feedback').textContent=res.ok&&body.ok?'30秒後にテスト通知を送ります。画面を閉じて待ってください。':'テスト通知を送れませんでした（'+(body.error||body.status||res.status)+'）。';
  }catch(e){
   $('feedback').textContent=e.message||'テスト通知を送れませんでした。';
  }

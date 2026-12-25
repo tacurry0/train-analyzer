@@ -116,7 +116,7 @@ export async function unsubscribe(req,env){
  await env.SUBS.delete(await subKey(body.endpoint));
  return json({ok:true});
 }
-export async function testPush(req,env){
+export async function testPush(req,env,ctx){
  if(!env.SUBS||!env.VAPID_PRIVATE_KEY)return json({error:'通知が未設定です。'},503);
  let body;
  try{body=await req.json()}catch{return json({error:'形式を確認してください。'},400)}
@@ -124,11 +124,18 @@ export async function testPush(req,env){
  const raw=await env.SUBS.get(await subKey(body.endpoint));
  if(!raw)return json({error:'先に通知を有効化してください。'},404);
  const record=JSON.parse(raw);
- const status=await sendPush(env,record.subscription,{
+ const send=()=>sendPush(env,record.subscription,{
   title:'いつもの電車｜テスト通知',
-  body:record.label+' の遅延通知が有効です。',
+  body:record.label+' の遅延通知が有効です。画面を閉じていても届いています。',
   id:'test',until:Date.now()+3600000
  });
+ // Delayed so the user can close the page first and prove closed-screen delivery.
+ const delay=Math.min(120,Math.max(0,Number(body.delaySeconds)||0));
+ if(delay&&ctx){
+  ctx.waitUntil(new Promise(resolve=>setTimeout(resolve,delay*1000)).then(send).catch(()=>{}));
+  return json({ok:true,scheduled:delay});
+ }
+ const status=await send();
  return json({ok:status>=200&&status<300,status});
 }
 
