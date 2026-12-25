@@ -35,8 +35,14 @@ export async function railSummary(req,env){
    duration:first&&last&&last.arrive!==null?last.arrive-first.depart:null,
    delayMax,
    transfers:legs.length-1,
+   minutesUntil:first?Math.max(0,first.depart-Math.floor(((now+9*3600000)%86400000)/60000)):null,
+   around:(()=>{const leg=legs[0],line=graph.byId.get(leg.line);if(!line)return[];
+    const dir=Math.sign(leg.to-leg.from)||1;
+    return [leg.from-dir,leg.from,leg.from+dir].map(i=>line.stops[i]?.[1]||'');})(),
    legs:legs.map((leg,i)=>({
     line:graph.byId.get(leg.line)?.name||leg.line,
+    code:graph.byId.get(leg.line)?.code||'',
+    color:graph.byId.get(leg.line)?.color||'#317859',
     from:name(leg.a),to:name(leg.b),
     depart:stages[i]?.picked?hm(stages[i].picked.depart):null,
     delay:stages[i]?.picked?.delay??null
