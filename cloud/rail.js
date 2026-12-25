@@ -2,7 +2,7 @@ import {service,validPeriod} from '../dist/jc-data.js';
 const railMemo=new Map(),tableMemo=new Map();
 const jrLines=new Set('Yamanote KeihinTohokuNegishi ChuoRapid ChuoSobuLocal SaikyoKawagoe ShonanShinjuku SobuRapid JobanRapid JobanLocal Keiyo Tokaido Yokosuka Utsunomiya Takasaki SotetsuDirect Musashino Joban Chuo Sobu Kawagoe Nambu Yokohama Ome NaritaAirportBranch Narita NaritaAbikoBranch Uchibo Sotobo'.split(' '));
 const routeCodes={SaikyoKawagoe:'JA',JobanRapid:'JJ',Keiyo:'JE',Takasaki:'JU',Utsunomiya:'JU',SotetsuDirect:'JS'};
-const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
+export const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
 export const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&id.startsWith('JR-East.')&&jrLines.has(id.slice(8));
 const short=x=>typeof x==='string'?x.split('.').at(-1):'';
 const railJson=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
@@ -23,7 +23,7 @@ async function upstream(env,type,operator,params={},ttl=3600000){
  if(ttl){if(railMemo.size>24)railMemo.delete(railMemo.keys().next().value);railMemo.set(key,{data:records,until:Date.now()+ttl})}
  return records;
 }
-async function getNetwork(env,op){
+export async function getNetwork(env,op){
  const items=await upstream(env,'Railway',op);
  return items.filter(r=>r['owl:sameAs']?.startsWith('odpt.Railway:'+op+'.')&&allowedLine(r['owl:sameAs']?.split(':').pop())).map(r=>{
   const id=r['owl:sameAs'].split(':').pop();

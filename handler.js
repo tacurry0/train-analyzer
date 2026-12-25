@@ -3,6 +3,7 @@ export default {
   const path=new URL(req.url).pathname;
   if(path==='/api/lines')return railCatalog(req,env);
   if(path==='/api/departures')return railDepartures(req,env);
+  if(path==='/api/summary')return railSummary(req,env);
   if(path==='/api/subscribe'&&req.method==='POST')return subscribe(req,env);
   if(path==='/api/subscribe'&&req.method==='DELETE')return unsubscribe(req,env);
   if(path==='/api/test-push'&&req.method==='POST')return testPush(req,env,ctx);

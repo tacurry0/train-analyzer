@@ -27,3 +27,9 @@ whoami で対象アカウントを確認してから公開します。初回公�
 
 ## 保守
 dist は画面の編集元、cloud/rail.js は鉄道API、handler.js はHTTP処理です。アイコンPNGは Git 上では dist/*.png.b64（base64テキスト）として保持し、build.mjs が復元します。worker.js は自動生成されます。npm.cmd test でテストし、npm.cmd run deploy で再公開します。Git 管理時は .gitignore を維持し、初回インストール後の package-lock.json を保存します。
+
+## Androidアプリ（ウィジェット）
+
+`android/` にホーム画面ウィジェット付きの小さなAndroidアプリがあります。ウィジェットは `/api/summary` から次の電車・遅れを取得し、タップでWeb版を開きます。経路はアプリ内の「ウィジェットの経路」から変更できます（既定: 国分寺 → 渋谷）。
+
+APKはGitHub Actions（`.github/workflows/android.yml`）でビルドされ、`android-latest` リリースに `itsumono.apk` として公開されます。デバッグ署名のため、更新時は上書きインストールできない場合があります。その場合は一度アンインストールしてから入れてください（ウィジェットの経路設定は消えます）。
