@@ -16,7 +16,7 @@ async function upstream(env,type,operator,params={},ttl=3600000){
  const cached=railMemo.get(key);
  if(cached?.until>Date.now())return cached.data;
  if(basic)url.searchParams.set('acl:consumerKey',basic); if(jr)url.searchParams.set('acl:consumerKey',env.ODPT_CHALLENGE_KEY);
- const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(17000)});
+ const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(17000)});
  if(!res.ok)throw Error('fetch');
  const records=await res.json();
  if(!Array.isArray(records))throw Error('format');
