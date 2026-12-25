@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">いつもの電車</string>
-    <string name="widget_description">いつもの経路の次の電車と遅れを表示します</string>
+    <string name="app_name">Train Analyzer</string>
+    <string name="widget_description">駅と方面を選び、発車時刻や列車の走行位置を表示します</string>
 </resources>

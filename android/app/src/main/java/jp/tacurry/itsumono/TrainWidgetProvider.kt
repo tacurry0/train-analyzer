@@ -1,149 +1,105 @@
 package jp.tacurry.itsumono
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.appwidget.*
+import android.content.*
+import android.graphics.Bitmap
+import android.os.*
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-
-object Prefs {
-    const val SITE = "https://train-analyzer.tacurry.workers.dev/route.html"
-    fun origin(context: Context): String =
-        context.getSharedPreferences("route", Context.MODE_PRIVATE).getString("origin", "国分寺") ?: "国分寺"
-    fun destination(context: Context): String =
-        context.getSharedPreferences("route", Context.MODE_PRIVATE).getString("destination", "渋谷") ?: "渋谷"
-    fun save(context: Context, origin: String, destination: String) {
-        context.getSharedPreferences("route", Context.MODE_PRIVATE).edit()
-            .putString("origin", origin).putString("destination", destination).apply()
-    }
-}
+import kotlin.math.*
 
 class TrainWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { updateWidget(context, manager, it) }
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, TrainWidgetProvider::class.java))
-            ids.forEach { updateWidget(context, manager, it) }
-        }
-    }
-
     companion object {
-        const val ACTION_REFRESH = "jp.tacurry.itsumono.REFRESH"
-
-        fun refreshAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, TrainWidgetProvider::class.java))
-            val provider = TrainWidgetProvider()
-            ids.forEach { provider.updateWidget(context, manager, it) }
+        private const val REFRESH="jp.tacurry.itsumono.REFRESH"
+        private const val TICK="jp.tacurry.itsumono.TICK"
+        private val generation=AtomicInteger()
+        fun refreshAll(c:Context) {
+            c.sendBroadcast(Intent(c,TrainWidgetProvider::class.java).setAction(REFRESH))
         }
     }
+    private fun ids(c:Context)=AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c,javaClass))
+    private fun action(c:Context,op:String)=PendingIntent.getBroadcast(c,0,Intent(c,javaClass).setAction(op),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    private fun baseViews(context: Context): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_train)
-        val open = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, open)
-        val refresh = PendingIntent.getBroadcast(
-            context, 1, Intent(context, TrainWidgetProvider::class.java).setAction(ACTION_REFRESH),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
-        views.setTextViewText(R.id.widget_line, "${Prefs.origin(context)} → ${Prefs.destination(context)}")
-        return views
+    override fun onReceive(c:Context,i:Intent){
+        when(i.action){
+            REFRESH->load(c,true)
+            TICK->if(c.getSystemService(PowerManager::class.java).isInteractive)load(c,false)
+            else->super.onReceive(c,i)
+        }
     }
-
-    fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
-        val views = baseViews(context)
-        views.setTextViewText(R.id.widget_main, "読み込み中…")
-        manager.updateAppWidget(id, views)
+    override fun onUpdate(c:Context,m:AppWidgetManager,ids:IntArray)=load(c,false)
+    override fun onAppWidgetOptionsChanged(c:Context,m:AppWidgetManager,id:Int,options:Bundle)=load(c,false)
+    override fun onDisabled(c:Context){
+        generation.incrementAndGet()
+        c.getSystemService(AlarmManager::class.java).cancel(action(c,TICK))
+    }
+    private fun load(context:Context,manual:Boolean){
+        val c=context.applicationContext
+        if(ids(c).isEmpty())return
+        val seq=generation.incrementAndGet()
+        val result=goAsync()
         thread {
-            val result = runCatching { fetchSummary(context) }
-            val updated = baseViews(context)
-            result.onSuccess { json ->
-                val depart = json.optString("depart", "--:--")
-                val arrive = json.optString("arrive", "--:--")
-                val delayMax = json.optInt("delayMax", 0)
-                val legs = json.optJSONArray("legs")
-                val firstLeg = legs?.optJSONObject(0)
-                val trains = json.optJSONArray("trains")
-                val next = trains?.optJSONObject(0)
-                if (json.has("minutesUntil") && !json.isNull("minutesUntil"))
-                    updated.setTextViewText(R.id.widget_count, json.optInt("minutesUntil").toString())
-                updated.setTextViewText(R.id.widget_code, firstLeg?.optString("code", "") ?: "")
-                val direction = listOfNotNull(
-                    firstLeg?.optString("to")?.takeIf { it.isNotEmpty() },
-                    json.optString("label").substringAfter("→ ").takeIf { it.isNotEmpty() }
-                ).distinct().joinToString("・")
-                updated.setTextViewText(
-                    R.id.widget_line,
-                    "${firstLeg?.optString("line", "") ?: ""}  ${direction}方面"
-                )
-                val kindEnd = listOfNotNull(
-                    next?.optString("kind")?.takeIf { it.isNotEmpty() },
-                    next?.optString("end")?.takeIf { it.isNotEmpty() }?.plus("行き")
-                ).joinToString(" ")
-                updated.setTextViewText(R.id.widget_main, "$depart発 ${kindEnd}")
-                updated.setTextViewText(
-                    R.id.widget_detail,
-                    when {
-                        delayMax > 0 -> "⚠️ 最大${delayMax}分遅れ　$arrive着（目安・所要${json.optInt("duration")}分）"
-                        else -> "定刻　$arrive着（目安・所要${json.optInt("duration")}分・乗換${json.optInt("transfers")}回）"
+            try{
+                val config=Prefs.read(c)
+                val data=if(config==null)Result(emptyList(),emptyList()) else
+                    runCatching { RailApi.load(config) }.getOrElse { Result(emptyList(),emptyList(),error="時刻表を取得できません") }
+                if(seq!=generation.get())return@thread
+                val manager=AppWidgetManager.getInstance(c)
+                ids(c).forEach { id ->
+                    val opt=manager.getAppWidgetOptions(id)
+                    val w=opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,330).toFloat()
+                    val h=opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,124).toFloat()
+                    val sizes=if(Build.VERSION.SDK_INT>=31)opt.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES) else null
+                    val views=if(Build.VERSION.SDK_INT>=31 && sizes!=null && sizes.size in 1..4){
+                        RemoteViews(sizes.associateWith { view(c,config,data,it.width,it.height,sizes.size) })
+                    }else{
+                        val wide=opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,w.toInt()).toFloat()
+                        val low=opt.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,h.toInt()).toFloat()
+                        RemoteViews(view(c,config,data,wide,low,2),view(c,config,data,w,h,2))
                     }
-                )
-                val around = json.optJSONArray("around")
-                val names = (0 until (around?.length() ?: 0)).map { around!!.optString(it) }
-                val loc = next?.optString("loc", "") ?: ""
-                val progress = when {
-                    names.size == 3 && names[1].isNotEmpty() ->
-                        "${names[0]} ── ● ── 【${names[1]}】 ── ○ ── ${names[2]}"
-                    loc.isNotEmpty() -> "現在地: ${loc}"
-                    else -> ""
+                    manager.updateAppWidget(id,views)
                 }
-                updated.setTextViewText(
-                    R.id.widget_progress,
-                    if (loc.isNotEmpty() && names.size == 3) "${progress}　(${loc})" else progress
-                )
-            }.onFailure {
-                updated.setTextViewText(R.id.widget_main, "取得できません")
-                updated.setTextViewText(R.id.widget_detail, "↻を押して再試行してください")
-            }
-            val time = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
-            updated.setTextViewText(R.id.widget_updated, "$time 更新")
-            manager.updateAppWidget(id, updated)
+                val alarm=c.getSystemService(AlarmManager::class.java)
+                val next=action(c,TICK)
+                alarm.cancel(next)
+                if(config==null)return@thread
+                val now=System.currentTimeMillis()
+                val prefs=c.getSharedPreferences("sync",0)
+                if(manual)prefs.edit().putLong("active",now+600000).apply()
+                val active=now<prefs.getLong("active",0)||config.ready>now
+                val first=data.trains.firstOrNull()
+                val gap=first?.let{it.depart-minute(now)}?:15
+                val wait=when {
+                    active->1
+                    gap>5&&config.mode==2->gap-5
+                    else->min(5,gap+1)
+                }.coerceIn(1,15)
+                alarm.set(AlarmManager.ELAPSED_REALTIME,SystemClock.elapsedRealtime()+60000L*wait,next)
+            }finally{result?.finish()}
         }
     }
-
-    private fun fetchSummary(context: Context): JSONObject {
-        val a = URLEncoder.encode(Prefs.origin(context), "UTF-8")
-        val b = URLEncoder.encode(Prefs.destination(context), "UTF-8")
-        val url = URL("https://train-analyzer.tacurry.workers.dev/api/summary?a=$a&b=$b")
-        val conn = url.openConnection() as HttpURLConnection
-        conn.connectTimeout = 15000
-        conn.readTimeout = 20000
-        conn.setRequestProperty("User-Agent", "itsumono-android/1.0")
-        try {
-            val text = conn.inputStream.bufferedReader().readText()
-            if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
-            return JSONObject(text)
-        } finally {
-            conn.disconnect()
+    private fun view(c:Context,s:Config?,data:Result,width:Float,height:Float,copies:Int):RemoteViews{
+        val w=if(width>80)width else 330f
+        val h=if(height>30)height else 124f
+        val dm=c.resources.displayMetrics
+        val pixels=min(850000f,dm.widthPixels.toFloat()*dm.heightPixels*.9f)/copies
+        val scale=min(dm.density*1.1f,sqrt(pixels/(w*h)))
+        val image=Bitmap.createBitmap((w*scale).roundToInt(),(h*scale).roundToInt(),Bitmap.Config.ARGB_8888)
+        BoardPainter(image,s,data,w,h).draw()
+        val open=Intent(c,MainActivity::class.java).putExtra("settings",s==null)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return RemoteViews(c.packageName,R.layout.widget_train).apply{
+            setViewVisibility(R.id.loading,View.GONE)
+            setImageViewBitmap(R.id.board,image)
+            setContentDescription(R.id.board,if(s==null)"駅と路線を設定" else
+                s.station+s.line.name+s.line.direction(s.from,s.dir)+data.error+data.trains.joinToString { it.kind+hm(it.depart)+"発 "+it.end+" "+it.loc })
+            setOnClickPendingIntent(R.id.board,PendingIntent.getActivity(c,0,open,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            setOnClickPendingIntent(R.id.refresh,action(c,REFRESH))
         }
     }
 }

@@ -125,7 +125,7 @@ export async function testPush(req,env,ctx){
  if(!raw)return json({error:'先に通知を有効化してください。'},404);
  const record=JSON.parse(raw);
  const send=()=>sendPush(env,record.subscription,{
-  title:'いつもの電車｜テスト通知',
+  title:'Train Analyzer｜テスト通知',
   body:record.label+' の遅延通知が有効です。画面を閉じていても届いています。',
   id:'test',until:Date.now()+3600000,severity:'ok',url:'./route.html'
  });

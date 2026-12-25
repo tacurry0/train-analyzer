@@ -1,0 +1,119 @@
+package jp.tacurry.itsumono
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+
+const val SITE = "https://train-analyzer.tacurry.workers.dev"
+private val tokyo = ZoneId.of("Asia/Tokyo")
+fun minute(ms: Long): Int {
+    val t = Instant.ofEpochMilli(ms).atZone(tokyo)
+    return (if (t.hour < 3) t.hour + 24 else t.hour) * 60 + t.minute
+}
+fun hm(n: Int) = String.format(Locale.US, "%02d:%02d", n / 60 % 24, n % 60)
+fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+fun JSONArray.strings() = (0 until length()).map { getString(it) }
+
+data class Line(val obj: JSONObject) {
+    val id = obj.getString("id")
+    val name = obj.getString("name")
+    val code = obj.optString("code","")
+    val stops = obj.getJSONArray("stops").let { s -> (0 until s.length()).map { s.getJSONArray(it).getString(1) } }
+    val loop = id == "JR-East.Yamanote"
+    val size = stops.size - if(loop && stops.first()==stops.last()) 1 else 0
+    fun ahead(from:Int,dir:Int):List<Int> = (1 until size).map { from+dir*it }
+        .map { if(loop) (it+size)%size else it }.filter { it in 0 until size }
+    fun direction(from:Int,dir:Int):String {
+        val list = ahead(from,dir).map { stops[it] }
+        val major = list.filter { it in hubs }
+        val key=if(id=="JR-East.ChuoRapid"&&"新宿" in list)"新宿" else major.firstOrNull()
+        val names = if(loop) major.take(2) else listOfNotNull(key,list.lastOrNull()).distinct()
+        return names.ifEmpty { list.take(1) }.joinToString("・")+"方面"
+    }
+}
+private val hubs = setOf("池袋","新宿","渋谷","東京","品川","上野","大宮","大崎","立川","八王子","高田馬場","所沢","横浜","川崎","北千住","秋葉原","浅草","練馬","調布","三鷹","中野","日本橋","大手町","千葉","町田","赤羽")
+
+fun isPremium(id:String,kind:String)=Regex("ライナー|有料|指定席|S-TRAIN|THトレイン").containsMatchIn(kind) ||
+    (kind=="特急" && id.substringBefore('.') in setOf("JR-East","Seibu","Tobu"))
+
+data class Config(val line:Line,val from:Int,val dir:Int,val walk:Int=0,val ready:Long=0,
+    val to:Int?=null,val mode:Int=2,val kinds:Set<String> = emptySet(),val noPaid:Boolean=false,val limit:Int=2) {
+    val station get() = line.stops[from]
+    fun cutoff(now:Long):Int = minute(now)+if(ready>0) (ready/60000-now/60000).toInt().coerceIn(0,60) else walk
+    fun query():String = buildString {
+        append("line=${line.id}&from=$from&dir=$dir&walk=$walk&ready=$ready&limit=$limit")
+        if(to!=null)append("&to=$to")
+        if(noPaid)append("&paid=0")
+        kinds.forEach { append("&kind="+URLEncoder.encode(it,"UTF-8")) }
+    }
+}
+data class Departure(val time:Int,val depart:Int,val arrival:Int?,val kind:String,val end:String,
+                     val loc:String,val estimated:Boolean)
+data class Result(val trains:List<Departure>,val kinds:List<String>,val fallback:Boolean=false,val error:String="")
+fun select(c:Config,raw:List<JSONObject>,now:Long):List<Departure> {
+    val threshold = c.cutoff(now)
+    return raw.mapNotNull { t ->
+        val live = t.optLong("until",0)>now && t.optLong("at",0)>0
+        val time = t.getInt("time")
+        val delay = if(live) t.optInt("delay",0).coerceAtLeast(0) else 0
+        val kind = t.optString("kind","")
+        val end = t.optString("end","").ifBlank { "行先不明" }
+        val arrival = if(t.isNull("arrival")) null else t.getInt("arrival")+delay
+        if(time+delay<threshold || (c.to!=null && arrival==null) ||
+            (c.kinds.isNotEmpty() && kind !in c.kinds) ||
+            (c.noPaid && (isPremium(c.line.id,kind)||t.optBoolean("paid")))) null
+        else Departure(time,time+delay,arrival,kind,end,if(live)t.optString("loc","") else "",
+            t.optBoolean("approx")||t.optBoolean("departureProxy"))
+    }.sortedWith(compareBy<Departure>{ if(c.to!=null)it.arrival else it.depart }.thenBy{it.depart}).take(c.limit)
+}
+
+object RailApi {
+    fun get(path:String):String {
+        val connection = URL("$SITE/api/$path").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout=3500
+            connection.readTimeout=5500
+            connection.useCaches=false
+            connection.setRequestProperty("User-Agent","itsumono-android/1.2")
+            if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally { connection.disconnect() }
+    }
+    fun load(c:Config):Result {
+        val root=try {
+            JSONObject(get("widget?"+c.query()))
+        } catch(e:java.io.IOException) {
+            if(e.message!="HTTP 404")throw e
+            null
+        }
+        if(root!=null && root.has("threshold")) {
+            return Result(select(c,root.getJSONArray("rows").objects(),System.currentTimeMillis()),
+                root.getJSONArray("kinds").strings())
+        }
+        // Older Workers serve stop pairs only. Merge local and express stopping points.
+        val ahead=c.line.ahead(c.from,c.dir)
+        val stops=if(c.to!=null) listOf(c.to) else if(c.line.loop)ahead.take(1) else listOfNotNull(ahead.firstOrNull(),
+            ahead.firstOrNull { c.line.stops[it] in hubs && it!=ahead.first() },ahead.lastOrNull()).distinct()
+        if(c.line.loop && c.to!=null && ahead.indexOf(c.to)>=c.line.size/2)
+            return Result(emptyList(), emptyList(),true,"この方面の到着順は専用APIが必要です")
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(3)
+        val bodies=try {
+            val jobs=stops.map { to -> pool.submit<JSONObject> {
+                val from=if(c.line.loop && c.from==0 && c.dir<0)c.line.stops.lastIndex else c.from
+                val target=if(c.line.loop && to==0 && c.dir>0)c.line.stops.lastIndex else to
+                JSONObject(get("departures?line=${c.line.id}&from=$from&to=$target"))
+            } }
+            jobs.mapNotNull { runCatching { it.get() }.getOrNull() }.filter { it.optString("unavailable")!="table" }
+        } finally { pool.shutdownNow() }
+        check(bodies.isNotEmpty())
+        val rows=bodies.flatMap { it.getJSONArray("rows").objects() }
+            .filter { c.to==null || !it.optBoolean("approx") }
+            .distinctBy { listOf(it.optString("number"),it.optString("time"),it.optString("kind"),it.optString("end")) }
+        return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.getString("kind")}.distinct(),true)
+    }
+}

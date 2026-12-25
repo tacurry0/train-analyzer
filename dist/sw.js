@@ -3,7 +3,7 @@ self.addEventListener('push',event=>{
   let data={};try{data=event.data.json()}catch{}
   const expired=!data.until||Date.now()>=data.until;
   const late=data.severity==='late';
-  await self.registration.showNotification(expired?'いつもの電車｜情報更新':data.title,{
+  await self.registration.showNotification(expired?'Train Analyzer｜情報更新':data.title,{
    body:expired?'最新の運行情報をアプリでご確認ください。':data.body,
    icon:'./train512.png',
    badge:'./train192.png',

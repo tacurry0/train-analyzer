@@ -7,12 +7,12 @@
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
-        android:label="いつもの電車"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
         <activity
-            android:name=".MainActivity"
+            android:name="jp.tacurry.itsumono.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
@@ -22,9 +22,9 @@
         </activity>
 
         <receiver
-            android:name=".TrainWidgetProvider"
-            android:exported="true"
-            android:label="いつもの電車">
+            android:name="jp.tacurry.itsumono.TrainWidgetProvider"
+            android:exported="false"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="jp.tacurry.itsumono.REFRESH" />

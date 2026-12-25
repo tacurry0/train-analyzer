@@ -11,11 +11,12 @@ android {
         applicationId "jp.tacurry.itsumono"
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
     }
 
     buildTypes {
+        debug { applicationIdSuffix ".board" }
         release {
             minifyEnabled false
         }
@@ -28,3 +29,11 @@ android {
         jvmTarget = "17"
     }
 }
+
+// Ship the same mobile UI in the APK without waiting for a Worker deployment.
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir("webAssets"))
+tasks.register("bundleWeb", Sync) {
+    from("../../dist")
+    into(layout.buildDirectory.dir("webAssets"))
+}
+tasks.named("preBuild").configure { dependsOn("bundleWeb") }

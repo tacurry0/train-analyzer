@@ -1,3 +1,4 @@
+import {position} from './position.js';
 import {connections,observations} from './connection.js';
 import {canon,makeGraph} from './network.js';
 import {jst,dayLabel,isTime} from './core.js';
@@ -81,6 +82,7 @@ $('del').onclick=()=>viaMode(false);
 $('swap').onclick=()=>{[aBox.input.value,bBox.input.value]=[bBox.input.value,aBox.input.value];if(graph)lookup()};
 function fail(text){$('alert').textContent=text}
 function fill(q){aBox.input.value=name(q.a);bBox.input.value=name(q.b);viaMode(!!q.via);if(q.via)viaBox.input.value=name(q.via)}
+$('change').onclick=()=>{$('editor').hidden=!$('editor').hidden;$('change').textContent=$('editor').hidden?'経路変更':'閉じる';if(!$('editor').hidden)$('editor').scrollIntoView({block:'nearest'})};
 function lookup(q){
  if(!graph)return;
  [aBox,bBox,viaBox].forEach(b=>b.close());
@@ -89,6 +91,9 @@ function lookup(q){
  if(query.a===query.b||[query.a,query.b].includes(query.via))return fail('乗車駅・降車駅・乗換駅に異なる駅を指定してください。');
  const paths=graph.search(query.a,query.b,query.via);
  if(!paths.length)return fail('対応路線でつながる経路が見つかりません。駅名と乗換駅を確認してください。');
+ $('change').hidden=false;
+ $('editor').hidden=!!q||matchMedia('(max-width:690px)').matches;
+ $('change').textContent=$('editor').hidden?'経路変更':'閉じる';
  variants=paths;selected={...query};fill(selected);fail('');
  pick(Math.max(0,paths.findIndex(v=>sig(v)===query.id)));
 }
@@ -123,7 +128,7 @@ function fillChoiceSummaries(){
  });
 }
 function pick(index){
- stop();trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',selected);
+ stop();expanded.clear();trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',selected);
  $('trip').textContent=label(selected);$('pin').hidden=false;pinLabel();
  $('choices').hidden=true;
  const row=el('div','','chooser');summaryEl=el('span','','tripSummary');row.append(chain(legs),summaryEl);
@@ -137,7 +142,7 @@ function pick(index){
  });
  $('routeinfo').textContent=legs.length>1?legs.slice(1).map((l,i)=>name(legs[i].b)+(l.a===legs[i].b?'で乗り換え':' から '+name(l.a)+' へ徒歩で乗り換え')).join(' ／ ')+'　｜　乗り換えは最低'+p.transfer+'分で計算します。':'乗り換えなし　｜　乗車駅と降車駅の両方に停まる列車を表示しています。';
  $('feedback').textContent='';$('notice').textContent='列車を確認しています。';
- activeRows=legs.map(()=>null);maxRows=legs.map(()=>legs.length===1?5:3);
+ activeRows=legs.map(()=>null);maxRows=legs.map(()=>2);
  draw();refresh();syncPush();
 }
 function pinLabel(){$('pin').textContent=bookmarks.some(b=>b.id===selected.id)?'保存済み':'経路を保存'}
@@ -162,66 +167,64 @@ function updateClock(){
  setTimeout(updateClock,60010-now%60000);
 }
 updateClock();
+let mode=read('mode','times');
+if(!['times','approach'].includes(mode))mode='times';
+const expanded=new Set();
+function syncMode(){
+ for(const key of ['times','approach'])$(key).setAttribute('aria-pressed',String(mode===key));
+}
+for(const key of ['times','approach'])$(key).onclick=()=>{
+ mode=key;save('mode',mode);expanded.clear();syncMode();draw();
+};
+syncMode();
 function displayBand(leg,line){
- const band=el('h3','','band'),code=el('b',line.code,'code');
- const color=({JA:'#008063',JC:'#ff852e',S:'#b1c82e'})[line.code]||(/^#[0-9a-f]{6}$/i.test(line.color)?line.color:'#00745b');
- const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
- const [r,g,b]=rgb.map(v=>Math.pow((v/255+.055)/1.055,2.4));
- const luminance=.2126*r+.7152*g+.0722*b;
- band.style.backgroundColor=color;
- band.style.color=luminance>.18?'#080f14':'white';
- const station=el('span',name(leg.a),'station');
- station.append(el('small','発'));
- const dest=el('span',name(leg.b),'towards');
- dest.append(el('small','方面'));
- const title=el('span','','bandTitle'),route=el('span','','bandRoute');
- title.append(code,el('span',line.name,'lineName'));
- route.append(station,dest);
- band.append(title,route);
- if(line.name.length+name(leg.a).length+name(leg.b).length>14)band.classList.add('wideText');
+ const band=el('h3','','boardTitle');
+ band.append(el('strong',name(leg.a)+'駅'),chip(line),el('span',name(leg.b)+'方面','toward'));
  return band;
+}
+function showPosition(t,index){
+ const leg=legs[index],track=position(getLine(leg),leg,t.loc);
+ if(!track)return el('div',t.loc||'位置未確認','noTrack');
+ const host=el('div','','railMap');
+ host.setAttribute('aria-label','現在地 '+t.loc);
+ track.stops.forEach((stop,k)=>{
+  const node=el('span',stop,'stopName');
+  if(k===track.stops.length-1)node.classList.add('originStop');
+  if(stop==='…')node.classList.add('skipped');
+  if(k===0&&track.near)node.append(el('i','','vehicle'));
+  host.append(node);
+  if(k===track.stops.length-1)return;
+  const link=el('span','','railLink');
+  if(k===0&&!track.near)link.append(el('i','','vehicle'));
+  host.append(link);
+ });
+ return host;
 }
 function renderRow(t,index,chosen){
  const onward=index<legs.length-1;
- const station=name(legs[index].b);
+ const fixed=trainChoices[index]?.id===t.id;
  const row=onward?btn('',()=>{
-  const reset=trainChoices[index]?.id===t.id;
   trainChoices.length=index;
-  if(!reset)trainChoices[index]=t;
-  for(let k=index+1;k<legs.length;k++)maxRows[k]=3;
+  if(!fixed)trainChoices[index]=t;
+  for(let k=index+1;k<legs.length;k++){maxRows[k]=2;expanded.delete(k)}
   draw();notify(false);
-  $('legs').children[index]?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
- },'departure'):el('div','','departure');
- if(onward)row.setAttribute('aria-pressed',String(chosen));
- const highlight=/特急|特快|特別快速/.test(t.kind)?' limited':/快速|急行|快特/.test(t.kind)?' express':'';
- const kind=el('strong',t.kind,'kind'+highlight);
- const dest=el('strong',t.end||'行先不明','terminus');
- if(t.end&&t.end.length<=3)dest.classList.add('short');
- if(t.end?.length>=7)dest.classList.add('long');
- const loc=el('span','','position');
- loc.append(el('span','現在地','locLabel'),el('span',t.loc==='位置未確認'?'未確認':t.loc,'locName'));
- if(t.at)loc.append(el('small',jst(t.at).hm+' 時点'));
- const state=t.delay===null?'unseen':t.delay>=5?'late':t.delay?'behind':'ontime';
- const delay=el('strong',describe(t),'punctuality '+state);
- if(t.delay===null&&index>0)delay.textContent='遅れ不明';
- if(activeRows[index]?.scheduled){loc.replaceChildren(el('span','時刻表表示'));delay.textContent='遅れ情報なし'}
- if(t.delay>0)delay.replaceChildren(el('span','約','approx'),el('b',String(t.delay)),el('span','分遅れ'));
- const dep=el('time',hm(t.depart),'departTime');
- const times=el('span','','times');
- times.append(dep);
- if(t.depart!==t.time)times.append(el('small','定刻 '+hm(t.time)));
- const info=el('span','','arrivalInfo');
- const arrivalText=t.arrive===null?'到着時刻不明':hm(t.arrive)+' 着';
- if(onward){
-  const fixed=trainChoices[index]?.id===t.id;
-  info.append(el('span',fixed?'固定を解除':chosen?'この便を固定':'この便を選ぶ','selectTrain'));
-  if(chosen)info.append(el('span',t.aboard?'乗車中':fixed?'固定中':'選択中','chosenLabel'));
+ },'ride'):el('div','','ride');
+ if(onward)row.setAttribute('aria-pressed',String(fixed));
+ if(chosen&&onward)row.classList.add('picked');
+ const timing=el('span','','timing');
+ if(t.depart!==t.time){
+  timing.classList.add('delayed');
+  timing.append(el('small',hm(t.time)),el('span','→'));
  }
- const arrival=el('span','','arrival');
- arrival.append(el('span',station),el('b',arrivalText));
- if(t.departureProxy)arrival.append(el('small',t.approx?'概算':'目安'));
- info.append(arrival);
- row.append(kind,times,dest,loc,delay,info);
+ timing.append(el('time',hm(t.depart)));
+ const dest=el('strong',t.end||'行先不明','endName');
+ if(t.end&&!/(行|行き|回り|方面|行先不明)$/.test(t.end))dest.append(el('small',' 行'));
+ row.append(el('strong',t.kind||'種別不明','trainKind'),timing,dest);
+ const flags=el('span','','flags');
+ if(onward)flags.append(el('span',fixed?(t.aboard?'乗車中・解除':'固定中・解除'):chosen?'選択中・固定する':'この便を選ぶ'));
+ if(t.delay===null&&!activeRows[index].scheduled)flags.append(el('span','時刻表'));
+ if(t.arrive!=null)flags.append(el('span',name(legs[index].b)+' '+hm(t.arrive)+'着'+(t.approx?'（概算）':t.departureProxy?'（目安）':''),'arrivalTag'));
+ if(flags.childNodes.length)row.append(flags);
  return row;
 }
 function situation(data,idx,now){
@@ -264,47 +267,58 @@ function draw(){
    $('feedback').textContent='選んだ便が候補から外れたため、乗り継ぎを更新しました。';
   }
   if(picked&&trainChoices[i]?.id===picked.id&&picked.at)trainChoices[i]=picked;
-  const panel=el('section','','lineBoard');
-  panel.append(displayBand(leg,line));
-  if(legs.length>1){
-   const note=el('div','','connectionNote');
-   if(i===0)note.textContent=trainChoices[i]?'選んだ便の到着に合わせて乗り継ぎを更新します。':'乗る便を固定すると、発車後も乗り継ぎを確認できます。';
-   else if(after!==null){
-    note.append(el('span',name(legs[i-1].b)+' '+hm(stages[i].arrive)+'着'+(stages[i-1].picked?.departureProxy?'（目安）':'')),el('strong',hm(after)+' 以降の発車'+(p.transfer?'（乗り換え最低'+p.transfer+'分）':'（同じ分の乗り換えを含む）')));
-   }else note.textContent=data?'接続未確認':'乗り継ぎを確認しています…';
-   panel.append(note);
+  if(i){
+   const link=el('div','','transfer');
+   const same=legs[i-1].b===leg.a;
+   link.append(el('strong',same?name(leg.a)+'で乗換':name(legs[i-1].b)+' → '+name(leg.a)+' 徒歩'));
+   if(stages[i].arrive!=null&&picked)link.append(el('span',hm(stages[i].arrive)+' 着 → '+hm(picked.depart)+' 発　'+(picked.depart-stages[i].arrive)+'分'));
+   else link.append(el('span',after==null?'接続確認中':hm(after)+' 以降'));
+   list.append(link);
   }
+  const panel=el('section','','lineBoard');
+  panel.style.setProperty('--rail',/^#[0-9A-Fa-f]{6}$/.test(line.color)?line.color:'#56bda0');
+  panel.append(displayBand(leg,line));
+  const info=el('details','','extraInfo');
+  info.append(el('summary','運行状況'));
+  info.open=openInfo.has('board'+i);
+  info.ontoggle=()=>{if(info.isConnected)info.open?openInfo.add('board'+i):openInfo.delete('board'+i)};
   if(data?.message){
    const id=[leg.line,leg.a,leg.b,i].join('/');
    const detail=el('details','','routeAlert');
    detail.open=openInfo.has(id);
    detail.append(el('summary','路線情報'),el('p',data.message));
    detail.addEventListener('toggle',()=>{if(detail.isConnected)detail.open?openInfo.add(id):openInfo.delete(id)});
-   panel.append(detail);
+   info.append(detail);
   }
-  if(data?.statusFailed)panel.append(el('div','運行情報を取得できません','pending'));
+  if(data?.statusFailed)info.append(el('div','運行情報を取得できません','pending'));
   const pos=data?.positions?.filter(p=>p.until>now)||[];
   if(pos.length){
    const d=el('details','','unknownHint');d.append(el('summary','路線全体の走行位置　'+pos.length+'本'));
    for(const p of pos)d.append(el('p',p.no+'　'+p.loc+'　'+(p.delay===null?'遅れ不明':p.delay?p.delay+'分遅れ':'定刻')));
-   panel.append(d);
+   info.append(d);
   }
-  if(!data?.scheduled&&data?.count&&data.count.trips&&service(data.ts).ymd===service(now).ymd)panel.append(situation(data,i,now));
+  if(!data?.scheduled&&data?.count&&data.count.trips&&service(data.ts).ymd===service(now).ymd)info.append(situation(data,i,now));
   if(!data||data.error||!rows.length){
    const msg=!data?'列車を確認しています…':after===null?'前の区間の到着時刻がわからないため、乗り継ぎを表示できません。':data.error||(data.unavailable==='table'?'時刻表を取得できません。':!data.count.table?'この路線の列車時刻表は本日取得できません。':!data.count.trips?'直通の停車列車を確認できません。乗換駅を指定して再検索してください。':i?hm(after)+' 以降に乗り継げる本日の便はありません。':'本日の乗車候補はありません。');
    panel.append(el('div',msg,'empty'));
   }else{
-   if(i&&!rows.slice(0,maxRows[i]).some(t=>t.delay!==null)&&observations(data,now).length)
-    panel.append(el('div','乗り換え候補の遅れはまだ確認できていません。','pending'));
-   const grid=el('div','','departure columns');
-   for(const s of ['種別',data.scheduled?'発車時刻':'発車見込','行先','現在地','遅れ'])grid.append(el('span',s));
-   panel.append(grid);
-   maxRows[i]=Math.max(maxRows[i],rows.indexOf(picked)+1);
-   for(const t of rows.slice(0,maxRows[i]))panel.append(renderRow(t,i,t===picked));
+   const map=mode==='approach'&&picked?.loc&&picked.loc!=='位置未確認'&&!data.scheduled;
+   const showAll=expanded.has(i);
+   const visible=map&&!showAll?[picked]:rows.slice(0,maxRows[i]);
+   if(!visible.includes(picked))visible.unshift(picked);
+   for(const t of visible){
+    panel.append(renderRow(t,i,t===picked));
+    if(map&&t===picked)panel.append(showPosition(t,i));
+   }
    const foot=el('div','','boardfoot');
-   if(data.scheduled)foot.append(el('span','この路線は遅れ情報が提供されないため、時刻表の時刻で表示しています'));
-   foot.append(el('span',jst(data.ts).hm+' 確認'));
-   if(rows.length>maxRows[i])foot.append(btn('さらに表示',()=>{maxRows[i]+=5;draw()},'show'));
+   const stamp=data.scheduled?'時刻表':map?'位置 '+jst(picked.at).hm:mode==='approach'?'位置未確認':jst(data.ts).hm+' 更新';
+   foot.append(el('span',stamp));
+   if(info.childElementCount>1)foot.append(info);
+   if(rows.length>visible.length)foot.append(btn(map&&!showAll?'ほかの便':'さらに表示',()=>{
+    if(map&&!showAll)expanded.add(i);else maxRows[i]+=5;
+    draw();
+   },'show'));
+   else if(showAll||maxRows[i]>2)foot.append(btn('閉じる',()=>{expanded.delete(i);maxRows[i]=2;draw()},'show'));
    panel.append(foot);
   }
   list.append(panel);
@@ -336,7 +350,7 @@ function notify(process){
  const title=active?(changesList.length?'遅延情報の更新':'追跡中'):'指定時間帯の状況';
  const body=(changesList.length?changesList:details).join('\n');
  $('notice').replaceChildren(el('strong',title),document.createTextNode(body));
- if(changesList.length&&active&&reg&&!document.hidden)reg.showNotification('いつもの電車｜'+label(selected),{body:changesList.slice(0,5).join('\n')+'\n'+day.hm+'確認',icon:'./train192.png',tag:'route-notice'}).catch(()=>{$('feedback').textContent='端末に通知できません。画面でご確認ください。';reg=null;controls()});
+ if(changesList.length&&active&&reg&&!document.hidden)reg.showNotification('Train Analyzer｜'+label(selected),{body:changesList.slice(0,5).join('\n')+'\n'+day.hm+'確認',icon:'./train192.png',tag:'route-notice'}).catch(()=>{$('feedback').textContent='端末に通知できません。画面でご確認ください。';reg=null;controls()});
 }
 function scheduleVisible(){
  clearTimeout(autoTimer);
@@ -426,7 +440,7 @@ async function init(){
   $('go').disabled=false;
   if(jrRoute(q))lookup(q);
   if(!legs.length)lookup(graph.stations.has('国分寺')?{a:'国分寺',b:'三鷹'}:{a:lines[0].keys[0],b:lines[0].keys[1]});
-  if(jr<28)fail('一部の路線情報を取得できません。取得できた路線のみ表示します。');
+  if(!jr)$('lineInfo').textContent+=' JRの路線情報は未取得です。';
  }catch{
   fail('路線を取得できません。再読み込みしてください。');$('trip').textContent='路線情報なし';$('lineInfo').textContent='未取得';
   $('chooser').replaceChildren(btn('再読み込み',()=>location.reload()));
