@@ -127,7 +127,7 @@ export async function testPush(req,env,ctx){
  const send=()=>sendPush(env,record.subscription,{
   title:'いつもの電車｜テスト通知',
   body:record.label+' の遅延通知が有効です。画面を閉じていても届いています。',
-  id:'test',until:Date.now()+3600000
+  id:'test',until:Date.now()+3600000,severity:'ok',url:'./route.html'
  });
  // Delayed so the user can close the page first and prove closed-screen delivery.
  const delay=Math.min(120,Math.max(0,Number(body.delaySeconds)||0));
@@ -176,10 +176,14 @@ async function checkRecord(env,key,record,now){
  record.state={date:today,legs:summaries};
  await env.SUBS.put(key,JSON.stringify(record));
  if(!lines.length)return;
+ const late=summaries.some(x=>x.max>=record.options.limit);
+ const first=stages[0]?.picked,last=stages.at(-1)?.picked;
+ if(first&&last&&last.arrive!==null)
+  lines.push('次発 '+hm(first.depart)+' '+record.legs[0].aName+'発 → '+hm(last.arrive)+'着（目安・所要'+(last.arrive-first.depart)+'分）');
  const status=await sendPush(env,record.subscription,{
-  title:'いつもの電車｜'+record.label,
+  title:(late?'⚠️ 遅れています｜':'✅ 遅れが解消｜')+record.label,
   body:lines.join('\n')+'\n'+hm(minutes(jst(now).hm))+'確認',
-  id:'delay',until:now+3600000
+  id:'delay',until:now+3600000,severity:late?'late':'ok',url:'./route.html'
  });
  if(status===404||status===410)await env.SUBS.delete(key);
 }

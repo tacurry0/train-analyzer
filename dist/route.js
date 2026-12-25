@@ -508,3 +508,19 @@ $('pushTest').onclick=async()=>{
  }
 };
 refreshPushUI();
+
+// ---- PWA install prompt ----
+let installPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+ e.preventDefault();
+ installPrompt=e;
+ $('install').hidden=false;
+});
+$('install').onclick=async()=>{
+ if(!installPrompt)return;
+ installPrompt.prompt();
+ await installPrompt.userChoice.catch(()=>{});
+ installPrompt=null;
+ $('install').hidden=true;
+};
+window.addEventListener('appinstalled',()=>{$('install').hidden=true});
