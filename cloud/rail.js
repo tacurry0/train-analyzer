@@ -1,0 +1,173 @@
+import {service,validPeriod} from '../dist/jc-data.js';
+const railMemo=new Map(),tableMemo=new Map();
+const jrLines=new Set('Yamanote KeihinTohokuNegishi ChuoRapid ChuoSobuLocal SaikyoKawagoe ShonanShinjuku SobuRapid JobanRapid JobanLocal Keiyo Tokaido Yokosuka Utsunomiya Takasaki SotetsuDirect Musashino Joban Chuo Sobu Kawagoe Nambu Yokohama Ome NaritaAirportBranch Narita NaritaAbikoBranch Uchibo Sotobo'.split(' '));
+const routeCodes={SaikyoKawagoe:'JA',JobanRapid:'JJ',Keiyo:'JE',Takasaki:'JU',Utsunomiya:'JU',SotetsuDirect:'JS'};
+const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
+const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&id.startsWith('JR-East.')&&jrLines.has(id.slice(8));
+const short=x=>typeof x==='string'?x.split('.').at(-1):'';
+const railJson=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+async function upstream(env,type,operator,params={},ttl=3600000){
+ const basic=operator==='TokyoMetro'&&(env.ODPT_KEY||(validPeriod(Date.now())&&env.ODPT_CHALLENGE_KEY)); const jr=operator!=='Toei'&&!basic;
+ if(jr&&(!env.ODPT_CHALLENGE_KEY||!validPeriod(Date.now())))throw Error('limited');
+ const url=new URL('https://'+(basic?'api.odpt.org':jr?'api-challenge.odpt.org':'api-public.odpt.org')+'/api/v4/odpt:'+type);
+ if(!params.railway)url.searchParams.set('odpt:operator','odpt.Operator:'+operator);
+ for(const [k,v] of Object.entries(params))url.searchParams.set('odpt:'+k,v);
+ const key=url.href;
+ const cached=railMemo.get(key);
+ if(cached?.until>Date.now())return cached.data;
+ if(basic)url.searchParams.set('acl:consumerKey',basic); if(jr)url.searchParams.set('acl:consumerKey',env.ODPT_CHALLENGE_KEY);
+ const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(17000)});
+ if(!res.ok)throw Error('fetch');
+ const records=await res.json();
+ if(!Array.isArray(records))throw Error('format');
+ if(ttl){if(railMemo.size>24)railMemo.delete(railMemo.keys().next().value);railMemo.set(key,{data:records,until:Date.now()+ttl})}
+ return records;
+}
+async function getNetwork(env,op){
+ const items=await upstream(env,'Railway',op);
+ return items.filter(r=>r['owl:sameAs']?.startsWith('odpt.Railway:'+op+'.')&&allowedLine(r['owl:sameAs']?.split(':').pop())).map(r=>{
+  const id=r['owl:sameAs'].split(':').pop();
+  const title=r['odpt:railwayTitle']?.ja||r['dc:title']||short(id);
+  return {id,asc:r['odpt:ascendingRailDirection'],desc:r['odpt:descendingRailDirection'],name:op==='JR-East'||title.startsWith(ops[op])?title:ops[op]+title,code:r['odpt:lineCode']||routeCodes[short(id)]||({Toei:'都',Seibu:'西',TokyoMetro:'M',Keio:'KO',Keikyu:'KK',Tobu:'東'}[op]||'JR'),color:r['odpt:color']||'#317859',
+   stops:(r['odpt:stationOrder']||[]).map(s=>[short(s['odpt:station']),s['odpt:stationTitle']?.ja]).filter(a=>a[0]&&a[1])};
+ }).filter(l=>l.stops.length>1);
+}
+export async function railCatalog(req,env){
+ const lines=(await Promise.all(Object.keys(ops).map(op=>getNetwork(env,op).catch(()=>[])))).flat();
+ return lines.length?railJson(lines):railJson({error:'路線情報の取得に失敗しました。'},502);
+}
+const connectingDestinations={KeiseiTakasago:'京成高砂',KeiseiSakura:'京成佐倉',KeiseiNarita:'京成成田',NaritaAirport:'成田空港',NaritaAirportTerminal1:'成田空港',HanedaAirportTerminal1and2:'羽田空港第1・第2ターミナル',HanedaAirportTerminal1And2:'羽田空港第1・第2ターミナル',KanagawaShimmachi:'神奈川新町',KanagawaShinmachi:'神奈川新町',KanazawaBunko:'金沢文庫',Misakiguchi:'三崎口',KeikyuKurihama:'京急久里浜',Aoto:'青砥',InbaNihonIdai:'印旛日本医大',ImbaNihonIdai:'印旛日本医大',InzaiMakinohara:'印西牧の原',Hiyoshi:'日吉',ShinYokohama:'新横浜',Ebina:'海老名',Hashimoto:'橋本',Sasazuka:'笹塚',Chofu:'調布',Motoyawata:'本八幡'};
+const railKinds={Rapid:'快速',ChuoSpecialRapid:'中央特快',SpecialRapid:'特別快速',OmeSpecialRapid:'青梅特快',CommuterSpecialRapid:'通勤特快',CommuterRapid:'通勤快速',Local:'各駅停車',Express:'急行',LimitedExpress:'特急',RapidExpress:'快速急行',AirportRapidLimitedExpress:'エアポート快特',RapidLimitedExpress:'快特',SectionExpress:'区間急行',AccessExpress:'アクセス特急',SemiExpress:'準急',RapidActy:'快速アクティ',Normal:'普通',LocalTrain:'普通',Ordinary:'普通',SpecialRapidService:'特別快速'};
+const runNo=r=>String(r['odpt:trainNumber']||'').trim().toUpperCase();
+function timeValue(s){
+ if(typeof s!=='string'||!/^([01][0-9]|2[0-6]):[0-5][0-9]$/.test(s))return -1;
+ const n=Number(s.slice(0,2))*60+Number(s.slice(3));return n<180?n+1440:n;
+}
+export function reduceRuns(raw,id,day){
+ const runs=[];
+ for(const r of raw){
+  if(r?.['odpt:railway']!=='odpt.Railway:'+id||r['odpt:calendar']!=='odpt.Calendar:'+day.cal)continue;
+  const list=r['odpt:trainTimetableObject'];
+  if(!Array.isArray(list)||!list.length)continue;
+  const stops=list.map(s=>[short(s['odpt:departureStation']||s['odpt:arrivalStation']),timeValue(s['odpt:departureTime']),timeValue(s['odpt:arrivalTime'])]);
+  const kind=short(r['odpt:trainType']);
+  runs.push({number:runNo(r),stops,end:short(r['odpt:destinationStation']?.[0])||stops.at(-1)[0],kind:railKinds[kind]||'種別未確認',dir:r['odpt:railDirection']||''});
+ }
+ return runs;
+}
+async function getRuns(env,id,day){
+ const key=id+day.ymd,stored=tableMemo.get(key);
+ if(stored?.until>Date.now())return stored.runs;
+ const rail='odpt.Railway:'+id,op=id.split('.')[0];
+ const criteria={railway:rail,calendar:'odpt.Calendar:'+day.cal};
+ let raw=await upstream(env,'TrainTimetable',op,criteria,0);
+ if(raw.length>=1000){
+  const dirs=[...new Set(raw.map(r=>r['odpt:railDirection']).filter(Boolean))];
+  if(dirs.length===2){
+   const split=await Promise.all(dirs.map(railDirection=>upstream(env,'TrainTimetable',op,{...criteria,railDirection},0)));
+   if(split.every((part,i)=>part.length>0&&part.every(r=>r['odpt:railDirection']===dirs[i])))raw=split.flat();
+  }
+ }
+ const runs=reduceRuns(raw,id,day);
+ if(tableMemo.size>=6)tableMemo.delete(tableMemo.keys().next().value);
+ if(runs.length)tableMemo.set(key,{runs,until:Date.now()+3600000});
+ return runs;
+}
+function positionsByNumber(raw,id,ts){
+ const byNo=new Map();
+ for(const r of raw){
+  if(r?.['odpt:railway']!=='odpt.Railway:'+id)continue;
+  const number=runNo(r),at=Date.parse(r['dc:date']),until=Math.min(at+300000,r['dct:valid']?Date.parse(r['dct:valid']):at+120000);
+  if(!number||!(at<=ts+10000&&ts<until)||service(at).ymd!==service(ts).ymd)continue;
+  const row={at,until,a:short(r['odpt:fromStation']),b:short(r['odpt:toStation']),dir:r['odpt:railDirection']||'',sec:r['odpt:delay']};
+  byNo.set(number,byNo.has(number)?null:row);
+ }
+ return byNo;
+}
+export function railBoard(line,all,runs,raw,from,to,ts){
+ const day=service(ts),byNo=positionsByNumber(raw,line.id,ts),labels=new Map(all.flatMap(l=>l.stops));
+ const a=line.stops[from][0],b=line.stops[to][0],candidates=[],counts=new Map();
+ const circular=line.id==='JR-East.Yamanote',oedo=line.id==='Toei.Oedo';
+ for(const run of runs){
+  const s=run.stops;
+  const i=s.findIndex(x=>x[0]===a&&x[1]>=0);if(i<0)continue;
+  const j=s.findIndex((x,k)=>k>i&&x[0]===b&&(x[1]>=0||x[2]>=0));if(j<0)continue;
+  if(circular&&j-i>line.stops.length/2)continue;
+  if(oedo&&j-i>Math.abs(from-to)+1)continue;
+  counts.set(run.number,(counts.get(run.number)||0)+1);
+  candidates.push({run,i,j,time:s[i][1]});
+ }
+ const rows=[],inTransit=[];
+ for(const {run,i,j,time} of candidates){
+  const number=run.number;
+  let r=number&&counts.get(number)===1?byNo.get(number):null;
+  if(r&&r.dir&&run.dir&&r.dir!==run.dir)r=null;
+  let departed=false;
+  if(r){
+   const where=run.stops.findIndex(x=>x[0]===r.a);
+   if(where>=j)continue;
+   departed=where>i||where===i&&!!r.b;
+   if(!circular&&!oedo&&where<0){
+    const k=line.stops.findIndex(x=>x[0]===r.a);
+    if(k>=0&&(k-to)*(to-from)>=0)continue;
+    if(k>=0&&(k-from)*(to-from)>0)departed=true;
+   }
+  }
+  if(time<day.minute&&(!r||!r.a))continue;
+  const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
+  const loc=labels.has(r?.a)?labels.get(r.a)+(labels.has(r.b)?' → '+labels.get(r.b):'付近'):'位置未確認';
+  // ODPT may provide only a departure time at an intermediate stop.
+  const [,outTime,inTime]=run.stops[j];
+  const arrival=inTime>=time?inTime:outTime>=time?outTime:null;
+  (departed?inTransit:rows).push({approx:run.approx,number,time,arrival,departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||'',loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
+ }
+ rows.sort((x,y)=>x.time-y.time);
+ // Keep later connections even when a preceding journey takes more than two hours.
+ return {rows,inTransit,count:{table:runs.length,trips:candidates.length,active:byNo.size,matched:rows.filter(r=>r.at).length}};
+}
+
+async function stationRuns(env,line,from,to,day){
+ const id=line.id,op=id.split('.')[0],a=line.stops[from][0],b=line.stops[to][0];
+ const dir=to>from?line.asc:line.desc;
+ const read=async code=>{
+  const raw=await upstream(env,'StationTimetable',op,{station:'odpt.Station:'+id+'.'+code,calendar:'odpt.Calendar:'+day.cal});
+  return raw.filter(r=>r['odpt:railway']==='odpt.Railway:'+id&&(!dir||r['odpt:railDirection']===dir)).flatMap(r=>(r['odpt:stationTimetableObject']||[]).map(x=>({
+   dir:r['odpt:railDirection'],number:runNo(x),time:timeValue(x['odpt:departureTime']),end:short(x['odpt:destinationStation']?.[0]),kind:short(x['odpt:trainType'])
+  })));
+ };
+ const [src,dst]=await Promise.all([read(a),read(b).catch(()=>[])]);
+ const runs=[];
+ for(const x of src){
+  if(x.time<0)continue;
+  const k=line.stops.findIndex(t=>t[0]===x.end);
+  if(k>=0&&(k-to)*(to-from)<0)continue;
+  const match=dst.find(y=>x.number&&x.number===y.number&&x.dir===y.dir&&y.time>x.time);
+  if(!match&&k<0&&(!dir||x.dir!==dir))continue;
+  const eta=match?.time??x.time+Math.max(2,Math.round(Math.abs(to-from)*(/Express|Rapid/.test(x.kind)?1.55:2.25)));
+  runs.push({...x,approx:!match,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1],[b,eta,-1]]});
+ }
+ return runs;
+}
+function lineMessage(raw,id){
+ return [...new Set(raw.filter(r=>!r['odpt:railway']||[r['odpt:railway']].flat().includes('odpt.Railway:'+id)).map(r=>r['odpt:trainInformationText']?.ja||r['odpt:trainInformationStatus']?.ja).filter(Boolean))].join(' ／ ');
+}
+export async function railDepartures(req,env){
+ const q=new URL(req.url).searchParams,id=q.get('line');
+ if(!allowedLine(id)||!['from','to'].every(k=>/^\d{1,3}$/.test(q.get(k))))return railJson({error:'区間の指定を確認してください。'},400);
+ const from=+q.get('from'),to=+q.get('to'),op=id.split('.')[0];
+ try{
+  const network=await getNetwork(env,op),line=network.find(t=>t.id===id);
+  if(!line?.stops[from]||!line.stops[to]||line.stops[from][0]===line.stops[to][0])return railJson({error:'駅情報を再取得してください。'},400);
+  const day=service(Date.now());
+  const scheduled=['TokyoMetro','Seibu'].includes(op),station=['Keikyu','Seibu'].includes(op);
+  const [table,live,status]=await Promise.allSettled([
+   station?stationRuns(env,line,from,to,day):getRuns(env,id,day),
+   scheduled?[]:upstream(env,'Train',op,{railway:'odpt.Railway:'+id},30000),
+   scheduled?upstream(env,'TrainInformation',op,{},30000):[]
+  ]);
+  const ts=Date.now(),board=railBoard(line,network,table.value||[],live.value||[],from,to,ts);
+  const names=new Map(network.flatMap(l=>l.stops));
+  const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
+  return railJson({...board,statusFailed:status.status==='rejected',ts,scheduled,station,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''});
+ }catch{return railJson({error:'路線情報に接続できません。'},502)}
+}

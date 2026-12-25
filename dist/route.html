@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#113e42"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>電車の遅れを確認｜いつもの電車</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./train192.png"><link rel="stylesheet" href="./chuo.css"><link rel="stylesheet" href="./route.css">
+</head><body>
+<header><div class="wrap bar"><a class="logo" href="./"><img src="train192.png" width="34" height="34" alt="">いつもの電車</a>
+<div class="tools"><button id="saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>保存した経路</button><button class="bell" id="prefs" aria-label="通知設定"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 3 .7 5 2 7H3c1.3-2 2-4 2-7zM10 21h4"/></svg><span>通知設定</span></button></div></div></header>
+<main class="wrap">
+<section class="hero">
+<form id="search" autocomplete="off">
+<div class="fields">
+<div id="origin"></div>
+<button type="button" id="swap" aria-label="乗車駅と降車駅を入れ替える"><svg viewBox="0 0 24 24"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button>
+<div id="destination"></div>
+
+<div class="extras"><button id="add" type="button">＋ 乗換駅を指定</button><div id="mid" hidden></div><button id="del" type="button" hidden>指定を解除</button></div>
+<button type="submit" id="go" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>経路を検索</button></div>
+</form><p id="alert" role="alert"></p>
+</section>
+<div class="layout">
+<div class="results">
+<section class="panel summary"><div class="heading"><h2 id="trip">路線情報を確認中…</h2><button id="pin" hidden>経路を保存</button></div>
+<div id="chooser"></div>
+<div id="choices" hidden></div>
+</section>
+<section class="display" aria-labelledby="departures">
+<div class="rowhead">
+<div class="clock"><span>現在時刻</span><time id="clock" aria-label="現在時刻"></time></div>
+<h1 id="departures">発車ご案内<small lang="en">Departure Information</small></h1><button id="refresh" disabled><svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-.9 7M20 4v6h-6"/></svg>更新</button></div>
+<div id="legs"></div>
+<div class="boardline"><span id="routeinfo"></span><span id="updates" role="status"></span></div></section>
+<p class="caption">表示中は約1分ごとに自動更新します。発着見込みにはその列車の遅れだけを加えます。遅れが未取得の便は時刻表どおりに計算します。「目安」は到着時刻の代わりにその駅の発車時刻を使っています。</p>
+</div>
+<aside><section class="panel watch"><div class="heading"><h2>遅延のお知らせ</h2><button id="edit">設定変更</button></div>
+<div id="summary"></div><div id="notice" role="status">経路を検索すると、指定した時間帯の遅れを確認できます。</div>
+<button id="track" class="primary" disabled>この時間帯を追跡</button><button id="now" class="outline" disabled>今から30分間追跡</button>
+<button id="notify" class="outline" hidden>端末にも通知する</button>
+<p id="explain">画面の表示中、約1分ごとに全区間を確認します。画面を離れると追跡は終了します。</p><p role="status" id="feedback"></p></section>
+<section class="panel guide"><div class="heading"><h2>対応路線</h2><span id="coverage"></span></div><p id="lineInfo">利用できる路線を取得中です。</p><details><summary>路線と駅の一覧</summary><div id="lineList"></div></details>
+<p>駅名は漢字・ローマ字で検索できます。「市ヶ谷」と「市ケ谷」のような表記の違いにも対応しています。</p></section>
+</aside></div>
+<footer>
+<p>非公式の案内です。JR東日本・京王電鉄・京急電鉄・東武鉄道・西武鉄道・東京メトロ・東京都交通局・公共交通オープンデータ協議会の<a href="https://ckan.odpt.org/dataset" target="_blank" rel="noreferrer">ODPTデータ（チャレンジ2026を含む）</a>を加工して表示しています。東京都交通局のデータは<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>です。実際の運行・運休・行先変更は駅の案内もご確認ください。</p></footer>
+</main>
+<dialog id="favorites"><div class="heading"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>保存した経路</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="bookmarks"></div></dialog>
+<dialog id="settings"><form id="options">
+<div class="heading"><h2>通知設定</h2><button class="close" type="button" aria-label="閉じる">×</button></div>
+<div class="body"><fieldset><legend>曜日</legend><div id="days" class="segments"></div></fieldset>
+<label class="check"><input type="checkbox" id="skip">祝日を除く</label>
+<fieldset><legend>各区間の発車予定時刻（日本時間）</legend><div class="range"><input id="start" type="time" required aria-label="開始時刻">〜<input id="end" type="time" required aria-label="終了時刻"></div></fieldset>
+<fieldset><legend>通知する遅れの基準</legend><div id="limits" class="segments"></div></fieldset>
+<p>東京メトロ・西武は分単位の通知対象外です。指定した区間と時間帯の列車をまとめて確認します。通知した遅れから3分以上の変化と、定刻への復帰もお知らせします。</p>
+<p class="error" id="error" role="alert"></p><button class="primary" type="submit">設定を保存</button></div>
+</form></dialog>
+<script type="module" src="./route.js"></script></body></html>

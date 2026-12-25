@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+worker.js
+# Icons are stored as dist/*.png.b64 text
+dist/*.png

@@ -1,0 +1,15 @@
+export default {
+ async fetch(req,env){
+  const path=new URL(req.url).pathname;
+  if(path==='/api/lines')return railCatalog(req,env);
+  if(path==='/api/departures')return railDepartures(req,env);
+  if(!['GET','HEAD'].includes(req.method))return new Response(null,{status:405});
+  const file=['/','/index.html','/chuo.html'].includes(path)?'/route.html':path;
+  if(!Object.hasOwn(assets,file))return new Response('Not found',{status:404});
+  const [type,encoded]=assets[file];
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+  return new Response(req.method==='HEAD'?null:bytes,{headers:{
+   'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
+  }});
+ }
+};
