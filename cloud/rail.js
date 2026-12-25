@@ -3,7 +3,7 @@ const railMemo=new Map(),tableMemo=new Map();
 const jrLines=new Set('Yamanote KeihinTohokuNegishi ChuoRapid ChuoSobuLocal SaikyoKawagoe ShonanShinjuku SobuRapid JobanRapid JobanLocal Keiyo Tokaido Yokosuka Utsunomiya Takasaki SotetsuDirect Musashino Joban Chuo Sobu Kawagoe Nambu Yokohama Ome NaritaAirportBranch Narita NaritaAbikoBranch Uchibo Sotobo'.split(' '));
 const routeCodes={SaikyoKawagoe:'JA',JobanRapid:'JJ',Keiyo:'JE',Takasaki:'JU',Utsunomiya:'JU',SotetsuDirect:'JS'};
 const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
-const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&id.startsWith('JR-East.')&&jrLines.has(id.slice(8));
+export const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&id.startsWith('JR-East.')&&jrLines.has(id.slice(8));
 const short=x=>typeof x==='string'?x.split('.').at(-1):'';
 const railJson=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 async function upstream(env,type,operator,params={},ttl=3600000){
@@ -154,10 +154,14 @@ function lineMessage(raw,id){
 export async function railDepartures(req,env){
  const q=new URL(req.url).searchParams,id=q.get('line');
  if(!allowedLine(id)||!['from','to'].every(k=>/^\d{1,3}$/.test(q.get(k))))return railJson({error:'区間の指定を確認してください。'},400);
- const from=+q.get('from'),to=+q.get('to'),op=id.split('.')[0];
  try{
+  return railJson(await boardFor(env,id,+q.get('from'),+q.get('to')));
+ }catch(e){return railJson({error:e.status===400?'駅情報を再取得してください。':'路線情報に接続できません。'},e.status||502)}
+}
+export async function boardFor(env,id,from,to){
+ const op=id.split('.')[0];
   const network=await getNetwork(env,op),line=network.find(t=>t.id===id);
-  if(!line?.stops[from]||!line.stops[to]||line.stops[from][0]===line.stops[to][0])return railJson({error:'駅情報を再取得してください。'},400);
+  if(!line?.stops[from]||!line.stops[to]||line.stops[from][0]===line.stops[to][0])throw Object.assign(Error('station'),{status:400});
   const day=service(Date.now());
   const scheduled=['TokyoMetro','Seibu'].includes(op),station=['Keikyu','Seibu'].includes(op);
   const [table,live,status]=await Promise.allSettled([
@@ -168,6 +172,5 @@ export async function railDepartures(req,env){
   const ts=Date.now(),board=railBoard(line,network,table.value||[],live.value||[],from,to,ts);
   const names=new Map(network.flatMap(l=>l.stops));
   const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
-  return railJson({...board,statusFailed:status.status==='rejected',ts,scheduled,station,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''});
- }catch{return railJson({error:'路線情報に接続できません。'},502)}
+  return {...board,statusFailed:status.status==='rejected',ts,scheduled,station,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
 }

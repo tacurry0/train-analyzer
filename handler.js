@@ -3,6 +3,9 @@ export default {
   const path=new URL(req.url).pathname;
   if(path==='/api/lines')return railCatalog(req,env);
   if(path==='/api/departures')return railDepartures(req,env);
+  if(path==='/api/subscribe'&&req.method==='POST')return subscribe(req,env);
+  if(path==='/api/subscribe'&&req.method==='DELETE')return unsubscribe(req,env);
+  if(path==='/api/test-push'&&req.method==='POST')return testPush(req,env);
   if(!['GET','HEAD'].includes(req.method))return new Response(null,{status:405});
   const file=['/','/index.html','/chuo.html'].includes(path)?'/route.html':path;
   if(!Object.hasOwn(assets,file))return new Response('Not found',{status:404});
@@ -11,5 +14,6 @@ export default {
   return new Response(req.method==='HEAD'?null:bytes,{headers:{
    'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
   }});
- }
+ },
+ async scheduled(event,env,ctx){ctx.waitUntil(checkSubscriptions(env))}
 };

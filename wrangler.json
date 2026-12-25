@@ -1,1 +1,1 @@
-{"name": "train-analyzer", "main": "worker.js", "compatibility_date": "2026-06-01", "workers_dev": true}
+{"name": "train-analyzer", "main": "worker.js", "compatibility_date": "2026-06-01", "workers_dev": true, "kv_namespaces": [{"binding": "SUBS", "id": "9d121bb247904decb13234a858cee9f3"}], "triggers": {"crons": ["* * * * *"]}}

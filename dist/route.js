@@ -138,7 +138,7 @@ function pick(index){
  $('routeinfo').textContent=legs.length>1?legs.slice(1).map((l,i)=>name(legs[i].b)+(l.a===legs[i].b?'で乗り換え':' から '+name(l.a)+' へ徒歩で乗り換え')).join(' ／ ')+'　｜　乗り換えは最低'+p.transfer+'分で計算します。':'乗り換えなし　｜　乗車駅と降車駅の両方に停まる列車を表示しています。';
  $('feedback').textContent='';$('notice').textContent='列車を確認しています。';
  activeRows=legs.map(()=>null);maxRows=legs.map(()=>legs.length===1?5:3);
- draw();refresh();
+ draw();refresh();syncPush();
 }
 function pinLabel(){$('pin').textContent=bookmarks.some(b=>b.id===selected.id)?'保存済み':'経路を保存'}
 $('pin').onclick=()=>{
@@ -433,3 +433,78 @@ async function init(){
  }
 }
 init();
+
+// ---- Web Push: delay notices even with the page closed ----
+const VAPID_PUBLIC_KEY='BNFRF2hrWG1x8qbj7XTieBJI2Cl4KQ9kSWJoUMZvHxV8ZR1kUxNIPLBKVC_vU-69eOsMYrGH54lFfYxzk7miH2k';
+const b64uToBytes=str=>{
+ const pad='='.repeat((4-str.length%4)%4);
+ return Uint8Array.from(atob((str+pad).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+};
+const pushSupported=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+async function currentSubscription(){
+ if(!pushSupported())return null;
+ const reg=await navigator.serviceWorker.getRegistration('./');
+ return reg?reg.pushManager.getSubscription():null;
+}
+async function postSubscription(sub){
+ const res=await fetch('./api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+  subscription:sub.toJSON(),
+  legs:legs.map(l=>({line:l.line,from:l.from,to:l.to,aName:name(l.a)})),
+  label:label(selected),
+  options:p
+ })});
+ if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'登録に失敗しました。');
+}
+async function syncPush(){
+ try{
+  const sub=await currentSubscription();
+  if(sub&&legs.length&&selected)await postSubscription(sub);
+  refreshPushUI(sub);
+ }catch{/* keep the page usable; the button shows the state */}
+}
+async function refreshPushUI(sub){
+ if(!pushSupported()){
+  $('push').disabled=true;
+  $('pushState').textContent='このブラウザはプッシュ通知に対応していません。ホーム画面に追加してから開くと使える場合があります。';
+  return;
+ }
+ sub=sub===undefined?await currentSubscription().catch(()=>null):sub;
+ $('push').textContent=sub?'遅延通知を停止する':'画面を閉じても遅延通知を受け取る';
+ $('pushTest').hidden=!sub;
+ $('pushState').textContent=sub
+  ?(selected?label(selected):'保存した経路')+' の遅延通知が有効です。'+dayLabel(p.days)+' '+p.start+'〜'+p.end+' 発の便を、30分前から確認します。'
+  :'有効化すると、画面を閉じていても指定時間帯の遅れを通知します。';
+}
+$('push').onclick=async()=>{
+ try{
+  const existing=await currentSubscription();
+  if(existing){
+   await fetch('./api/subscribe',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:existing.endpoint})});
+   await existing.unsubscribe();
+   $('feedback').textContent='遅延通知を停止しました。';
+  }else{
+   if(!legs.length)throw Error('先に経路を検索してください。');
+   if(await Notification.requestPermission()!=='granted')throw Error('通知が許可されませんでした。ブラウザのサイト設定で通知を許可してください。');
+   const reg=await navigator.serviceWorker.register('./sw.js');
+   await navigator.serviceWorker.ready;
+   const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToBytes(VAPID_PUBLIC_KEY)});
+   await postSubscription(sub);
+   $('feedback').textContent='遅延通知を有効化しました。テスト通知で確認できます。';
+  }
+ }catch(e){
+  $('feedback').textContent=e.message||'通知を有効化できませんでした。';
+ }
+ refreshPushUI();
+};
+$('pushTest').onclick=async()=>{
+ try{
+  const sub=await currentSubscription();
+  if(!sub)throw Error('先に通知を有効化してください。');
+  const res=await fetch('./api/test-push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})});
+  const body=await res.json().catch(()=>({}));
+  $('feedback').textContent=res.ok&&body.ok?'テスト通知を送りました。':'テスト通知を送れませんでした（'+(body.error||body.status||res.status)+'）。';
+ }catch(e){
+  $('feedback').textContent=e.message||'テスト通知を送れませんでした。';
+ }
+};
+refreshPushUI();

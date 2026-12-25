@@ -115,3 +115,46 @@ test('同一路線の経由駅は乗り換えに数えず区間を割らない',
  for(const path of paths)for(let i=1;i<path.length;i++)assert.notEqual(path[i].line,path[i-1].line);
  assert.equal(paths[0].length,2);
 });
+
+import {encryptPayload,b64uEncode,b64uDecode,dueNow,legSummary,shouldNotify} from '../cloud/push.js';
+test('Web Pushペイロードを購読者鍵で復号できる',async()=>{
+ const ua=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+ const uaPublic=new Uint8Array(await crypto.subtle.exportKey('raw',ua.publicKey));
+ const auth=crypto.getRandomValues(new Uint8Array(16));
+ const sub={keys:{p256dh:b64uEncode(uaPublic),auth:b64uEncode(auth)}};
+ const body=await encryptPayload(sub,'{"title":"テスト"}');
+ const salt=body.slice(0,16),serverPublic=body.slice(21,86),cipher=body.slice(86);
+ const serverKey=await crypto.subtle.importKey('raw',serverPublic,{name:'ECDH',namedCurve:'P-256'},false,[]);
+ const secret=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:serverKey},ua.privateKey,256));
+ const hmac=async(key,data)=>{
+  const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC',k,data));
+ };
+ const cat=(...ps)=>{const o=new Uint8Array(ps.reduce((n,p)=>n+p.length,0));let a=0;for(const p of ps){o.set(p,a);a+=p.length}return o};
+ const enc=s=>new TextEncoder().encode(s);
+ const ikm=await hmac(await hmac(auth,secret),cat(enc('WebPush: info\0'),uaPublic,serverPublic,Uint8Array.of(1)));
+ const prk=await hmac(salt,ikm);
+ const cek=(await hmac(prk,cat(enc('Content-Encoding: aes128gcm\0'),Uint8Array.of(1)))).slice(0,16);
+ const nonce=(await hmac(prk,cat(enc('Content-Encoding: nonce\0'),Uint8Array.of(1)))).slice(0,12);
+ const key=await crypto.subtle.importKey('raw',cek,{name:'AES-GCM'},false,['decrypt']);
+ const plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce},key,cipher));
+ assert.equal(new TextDecoder().decode(plain.slice(0,-1)),'{"title":"テスト"}');
+ assert.equal(plain.at(-1),2);
+ assert.deepEqual([...b64uDecode(b64uEncode(uaPublic))],[...uaPublic]);
+});
+test('通知の対象時間帯と再通知の判定',()=>{
+ const options={days:[5],skip:true,start:'08:15',end:'08:45',limit:3,transfer:3};
+ // 2026-12-25 is a Friday.
+ assert.equal(dueNow(options,Date.parse('2026-12-25T07:44:00+09:00')),false);
+ assert.equal(dueNow(options,Date.parse('2026-12-25T07:45:00+09:00')),true);
+ assert.equal(dueNow(options,Date.parse('2026-12-25T08:45:00+09:00')),true);
+ assert.equal(dueNow(options,Date.parse('2026-12-25T08:46:00+09:00')),false);
+ assert.equal(dueNow(options,Date.parse('2026-12-26T08:00:00+09:00')),false);
+ const rows=[{time:500,delay:2},{time:510,delay:5},{time:520,delay:null},{time:600,delay:9}];
+ assert.deepEqual(legSummary(rows,options),{known:2,count:1,max:5});
+ assert.equal(shouldNotify(null,{known:2,count:1,max:5},3),true);
+ assert.equal(shouldNotify({max:5},{known:2,count:1,max:6},3),false);
+ assert.equal(shouldNotify({max:5},{known:2,count:1,max:8},3),true);
+ assert.equal(shouldNotify({max:5},{known:2,count:0,max:0},3),true);
+ assert.equal(shouldNotify({max:5},{known:0,count:0,max:0},3),false);
+});
