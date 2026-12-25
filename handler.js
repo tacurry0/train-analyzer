@@ -3,6 +3,8 @@ export default {
   const path=new URL(req.url).pathname;
   if(path==='/api/android/config'&&req.method==='GET')return androidConfig(req,env);
   if(path==='/api/android/alerts'&&['POST','DELETE'].includes(req.method))return androidAlerts(req,env);
+  if(path==='/api/station')return stationBoard(req,env);
+  if(path==='/api/train')return trainStops(req,env);
   if(path==='/api/lines')return railCatalog(req,env);
   if(path==='/api/departures')return railDepartures(req,env);
   if(path==='/api/widget')return railWidget(req,env);

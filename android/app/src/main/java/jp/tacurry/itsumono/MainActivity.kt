@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff101620.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.4"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.5"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -55,6 +55,25 @@ class MainActivity : Activity() {
                         return true
                     }
                     when(u.path){
+                        "/android-board-widget","/android-board-alert"->{
+                            if(!r.hasGesture())return true
+                            v.evaluateJavascript("window.trainBoardSelection?.()"){json->
+                                val profile=runCatching{
+                                    require(json.length<150000)
+                                    val o=org.json.JSONObject(json)
+                                    val line=Line(o.getJSONObject("line"))
+                                    val from=o.getInt("from")
+                                    val dir=o.getInt("dir")
+                                    require(line.id.matches(Regex("[A-Za-z0-9._-]{1,90}")))
+                                    require(from in line.stops.indices && dir in listOf(-1,1) && from+dir in line.stops.indices)
+                                    Profile(Config(line,from,dir),line.stops[from]+"駅").encode()
+                                }.getOrNull()
+                                if(profile!=null&&!isFinishing&&!isDestroyed){
+                                    val target=if(u.path=="/android-board-widget")WidgetActivity::class.java else AlertsActivity::class.java
+                                    startActivityForResult(Intent(this@MainActivity,target).putExtra("boardProfile",profile),92)
+                                }
+                            }
+                        }
                         "/android-notifications"->{
                             v.evaluateJavascript("window.trainNotificationRoutes?.()"){json->
                                 RouteChoices.update(json?:"")
@@ -85,7 +104,10 @@ class MainActivity : Activity() {
                     }.getOrNull()
                 }
             }
-            loadUrl("$SITE/route.html?android=1")
+            val station=intent.getStringExtra("station")?.take(60)
+            val dest=intent.getStringExtra("dest")?.take(60)
+            loadUrl("$SITE/route.html?android=1"+if(station==null)"" else
+                "&station="+android.net.Uri.encode(station)+(dest?.let{"&dest="+android.net.Uri.encode(it)}?:""))
         }
         root.addView(web,-1,-1)
         setContentView(root)

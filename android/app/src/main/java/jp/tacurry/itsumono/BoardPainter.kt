@@ -79,10 +79,30 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             for(i in 0..7)g.drawArc(x-r,y-r,x+r,y+r,i*45f,15f,false,paint)
         }
     }
+    private var notice=false
+    fun notification(compact:Boolean,heading:String=""){
+        notice=true
+        val c=config?:return
+        val t=data.trains.firstOrNull()?:return
+        if(!compact&&heading.isEmpty()){draw();return}
+        box(0f,0f,w,h,black,9f)
+        val row=if(compact)h else 49f
+        if(!compact)text(heading,12f,0f,w-24f,h-row,15f,if(t.cancelled)red else yellow,true,-1)
+        val y=h-row
+        box(9f,y+(row-27f)/2,27f,27f,color,5f)
+        box(12f,y+(row-21f)/2,21f,21f,white,3f)
+        text(c.line.code,13f,y,19f,row,13f,black)
+        text(c.station,43f,y,71f,row,18f,white,true,-1)
+        if(t.delayed)text(hm(t.time)+" →",115f,y,61f,row,14f,gray)
+        else if(!t.cancelled)status(161f,y+row/2,7f,t)
+        text(if(t.cancelled)"運休" else hm(t.depart),180f,y,79f,row,26f,
+            if(t.cancelled)red else if(t.delayed)yellow else if(t.delayKnown)white else gray)
+        text(t.destination(),264f,y,w-274f,row,17f,white,true,1)
+    }
     fun draw(){
         val u=unit
         val c=config
-        val head=min(h*.29f,43*u)
+        val head=if(notice)39*u else min(h*.29f,43*u)
         val pad=13*u
         val rect=RectF(.5f*u,.5f*u,w-.5f*u,h-.5f*u)
         val rad=13*u
@@ -105,7 +125,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val badge=min(head*.66f,26*u)
         val station=c.station+"駅"
         val direction=c.line.direction(c.from,c.dir)
-        val button=min(22f,w*.06f)
+        val button=if(notice)7*u else min(22f,w*.06f)
         val avail=w-2*button-pad-badge-35*u
         val fs=min(16.5f*u,min(head*.5f,avail/(station.length+.88f*c.line.name.length+.85f*direction.length)))
         val sw=station.length*fs
@@ -120,17 +140,17 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         text(c.line.code,bx+4*u,0f,badge-8*u,head,badge*.56f,black)
         text(c.line.name,lx,0f,end-lx-dw-5*u,head,fs*.89f,white,true,-1)
         text(direction,end-dw,0f,dw,head,fs*.85f,0xffdbe5ef.toInt(),true,1)
-        refresh(w-button,head/2,min(head*.2f,7.7f*u))
+        if(!notice)refresh(w-button,head/2,min(head*.2f,7.7f*u))
         if(data.trains.isEmpty()){
             text(when{busy->"更新中…";data.error.isNotEmpty()->data.error;else->"条件に合う列車がありません"},
                 pad,head,w-pad*2,h-head,16*u,if(data.failed)yellow else white)
             return
         }
-        val rows=if(approach)listOf(data.trains.first()) else data.trains
+        val rows=if(approach&&!notice)listOf(data.trains.first()) else data.trains
         val changed=rows.any { it.delayed }
-        val showUpdate=h>w*.46f && !approach && rows.size<=2
+        val showUpdate=!notice&&h>w*.46f && !approach && rows.size<=2
         val tail=if(showUpdate)17*u else 0f
-        val rh=(h-head-tail)/(if(approach)2 else rows.size)
+        val rh=(h-head-tail)/(rows.size+if(approach)1 else 0)
         val f=min(rh/39f,w/355f)
         val large=min(1.16f*f,rh/42f)
         val timeWidth=min((if(changed).21f else .25f)*w,85*large)
@@ -166,8 +186,8 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
                 right-15*f,y+destHeight,w-pad-right+15*f,rh*.31f,12*f,gray,false,1)
         }
         if(approach){
-            box(pad,head+rh,w-2*pad,.8f*u,rule)
-            drawTrack(c,rows.first().loc,head+rh,rh)
+            box(pad,head+rh*rows.size,w-2*pad,.8f*u,rule)
+            drawTrack(c,rows.first().loc,head+rh*rows.size,rh)
         }
         if(showUpdate)text(hm(minute(data.stamp))+" 更新",pad,h-tail-2*u,w-2*pad,tail,10.8f*u,gray,false,1)
     }

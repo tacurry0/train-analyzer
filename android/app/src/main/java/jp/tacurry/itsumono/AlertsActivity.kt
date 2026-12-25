@@ -66,7 +66,9 @@ class AlertsActivity:BoardActivity(){
         RailNotice.createChannels(this)
         val widget=intent.getIntExtra("widgetId",0)
         val ride=intent.getIntExtra("rideWidget",0)
+        val profile=Profile.decode(intent.getStringExtra("boardProfile"))
         when{
+            profile!=null->editor(AlertPlan(0,profile.label,listOf(profile.main)))
             widget>0->widgetPlan(widget)?.let{editor(it)}?:main()
             ride>0->{
                 main()

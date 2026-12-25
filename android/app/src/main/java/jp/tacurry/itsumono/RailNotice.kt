@@ -77,7 +77,7 @@ object RailNotice {
     private fun Notification.Builder.action(label:String,intent:PendingIntent):Notification.Builder=
         addAction(Notification.Action.Builder(null,label,intent).build())
 
-    fun live(c:Context,title:String,body:String,aboard:Boolean,transfer:Boolean,chip:String):Notification{
+    @JvmOverloads fun live(c:Context,title:String,body:String,aboard:Boolean,transfer:Boolean,chip:String,progress:Int?=null):Notification{
         val builder=base(c,LIVE,title,body,TimeUnit.HOURS.toMillis(2)).setOngoing(true)
             .setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_NAVIGATION)
         if(!aboard){
@@ -86,6 +86,7 @@ object RailNotice {
         }else if(transfer)builder.action("乗り換えた",RideService.pending(c,0,"transfer"))
         else builder.action("更新",RideService.pending(c,0,"refresh"))
         builder.action("終了",RideService.pending(c,0,"end"))
+        if(progress!=null)NoticeLayout.progress(c,builder,progress,body.replace("\n","　"))
         if(Build.VERSION.SDK_INT>=36){
             // Compile against SDK 35 while also supporting Android 16's public Live Update methods.
             runCatching{Notification.Builder::class.java.getMethod("setRequestPromotedOngoing",Boolean::class.javaPrimitiveType).invoke(builder,true)}
@@ -93,28 +94,48 @@ object RailNotice {
         }
         return builder.build()
     }
-    fun board(c:Context,p:AlertPlan,title:String,body:String,expire:Long,firstKey:String="",refresh:Boolean=false):Boolean{
+    fun board(c:Context,p:AlertPlan,title:String,body:String,expire:Long,firstKey:String="",refresh:Boolean=false,rows:List<Departure> = emptyList()):Boolean{
         val key=if(p.type==AlertKind.LEAVE)LEAVE else BOARD
         val id=p.id*10
         val life=expire-System.currentTimeMillis()
         if(life<=0||!allowed(c,key))return false
         val b=base(c,key,title,body,life).setAutoCancel(true).setOnlyAlertOnce(true)
+        NoticeLayout.apply(c,b,p.first,rows,if(key==LEAVE)title else "")
+        b.setContentIntent(NoticeLayout.page(c,p,p.route))
         if(firstKey.isNotBlank())b.action("駅に向かう",RideService.pending(c,p.id,"start",firstKey))
-        b.action("更新",AlertTimer.pending(c,p.id,"manual"))
+        if(firstKey.isNotBlank()&&p.route)b.action("駅の発車標",NoticeLayout.page(c,p,false))
+        else b.action("更新",AlertTimer.pending(c,p.id,"manual"))
         b.action("今日は終了",AlertTimer.pending(c,p.id,"pause"))
         manager(c).notify(id,b.build())
         if(!refresh)AlertStore.history(c,title,body)
         return true
     }
     fun event(c:Context,id:Int,event:NoticeEvent,channel:String=if(event.important)RISK else DELAY,
-              expiry:Long=5*MINUTE,rideId:Int?=null):Boolean{
+              expiry:Long=5*MINUTE,rideId:Int?=null,config:Config?=null):Boolean{
         if(!allowed(c,channel)||expiry<=0)return false
         val b=base(c,channel,event.title,event.body,expiry).setAutoCancel(true)
+        if(config!=null&&event.train!=null)NoticeLayout.apply(c,b,config,listOf(event.train),event.title)
         if(rideId!=null) b.action("駅に向かう",RideService.pending(c,rideId,"start"))
         if(channel==BOARD)b.setOnlyAlertOnce(true)
         manager(c).notify(id,b.build())
         AlertStore.history(c,event.title,event.body)
         return true
     }
-    fun test(c:Context)=event(c,50,NoticeEvent("Train Analyzer　テスト通知","通知を表示できました　"+clock(System.currentTimeMillis())),TEST)
+    fun test(c:Context):Boolean{
+        if(!allowed(c,TEST))return false
+        val now=System.currentTimeMillis()
+        val at=minute(now)
+        val line=Line(org.json.JSONObject("""{"id":"JR-East.ChuoRapid","code":"JC","color":"#eb6001",
+            "name":"中央線快速","stops":[["A","国立"],["B","西国分寺"],["C","国分寺"],["D","新宿"],["E","東京"]]}"""))
+        val rows=listOf(
+            Departure(at+3,at+5,null,"快速","東京","国立 → 西国分寺",false,true,now+MINUTE),
+            Departure(at+10,at+10,null,"中央特快","東京","",false,true,now+MINUTE))
+        val title="テスト通知・表示例"
+        val body="通知を表示できました　"+clock(now)
+        val b=base(c,TEST,title,body,MINUTE).setAutoCancel(true).setSubText(title)
+        NoticeLayout.apply(c,b,Config(line,2,1),rows)
+        manager(c).notify(50,b.build())
+        AlertStore.history(c,title,body)
+        return true
+    }
 }

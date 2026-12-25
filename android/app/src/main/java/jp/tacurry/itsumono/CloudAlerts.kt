@@ -133,7 +133,7 @@ class TrainMessages:FirebaseMessagingService(){
             val state=AlertStore.state(this,p,begin)
             val event=changeFor(t,p.threshold,state)?:return
             val channel=when{event.important->RailNotice.RISK;t.onTime->RailNotice.BOARD;else->RailNotice.DELAY}
-            if(RailNotice.event(this,p.id*10+1,event.copy(title=rule.first.station+"駅　"+event.title),channel,until-now,p.id))
+            if(RailNotice.event(this,p.id*10+1,event.copy(title=rule.first.station+"駅　"+event.title),channel,until-now,p.id,rule.first))
                 AlertStore.storeState(this,p,state)
         }
     }

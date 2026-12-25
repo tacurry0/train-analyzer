@@ -88,6 +88,7 @@ class AlertReceiver:BroadcastReceiver(){
             val heading=p.first.boardTitle()
             val lateNotice=p.type==AlertKind.LEAVE && !manual && first!=null && p.leaveDue(begin,first)>now+1000
             if(lateNotice)state.put("later",p.leaveDue(begin,first!!))
+            val visible=if(p.type==AlertKind.LEAVE&&!manual)listOfNotNull(first) else rows.take(p.first.limit)
             val sent=state.optBoolean("sent")
             if(manual||(!sent&&!lateNotice&&p.type!=AlertKind.WATCH)){
                 val text=when{
@@ -98,7 +99,7 @@ class AlertReceiver:BroadcastReceiver(){
                 }
                 val title=if(p.type==AlertKind.LEAVE&&!manual)"出発の時間です　"+p.first.station+"駅" else heading
                 val expiry=if(first!=null)minOf(end,now-now%MINUTE+(first.depart-minute(now)+1)*MINUTE) else now+3*MINUTE
-                val shown=RailNotice.board(c,p,title,text,expiry,first?.key?:"",manual)
+                val shown=RailNotice.board(c,p,title,text,expiry,first?.key?:"",manual,visible)
                 if(shown&&first!=null)state.put("sent",true).put("display",first.key)
                 if(first==null&&shown)state.put("sent",true).put("unavailable",true)
             }else if(sent&&p.type!=AlertKind.WATCH&&first!=null&&!lateNotice&&
@@ -106,7 +107,7 @@ class AlertReceiver:BroadcastReceiver(){
                 if(RailNotice.manager(c).activeNotifications.any{it.id==p.id*10}){
                     RailNotice.board(c,p,if(p.type==AlertKind.LEAVE)"出発の時間です　"+p.first.station+"駅" else heading,
                         if(p.type==AlertKind.LEAVE)first.summary() else p.boardText(rows),
-                        minOf(end,now-now%MINUTE+(first.depart-minute(now)+1)*MINUTE),first.key,true)
+                        minOf(end,now-now%MINUTE+(first.depart-minute(now)+1)*MINUTE),first.key,true,visible)
                 }
                 state.put("display",first.key).put("unavailable",false)
             }
@@ -119,10 +120,14 @@ class AlertReceiver:BroadcastReceiver(){
             val events=candidates.mapNotNull{t->changeFor(t.at(now),p.threshold,state)}
             val order=if(first!=null&&original!=null&&!original.cancelled&&original.depart>first.depart)
                 NoticeEvent("発車順が変わりました",first.summary()) else null
-            val event=events.firstOrNull{it.important}?:order?:events.firstOrNull()
+            val impact=first?.let{tripImpact(p,data,it,now)}
+            val changed=if(first!=null&&p.type!=AlertKind.WATCH)impactChange(impact,first.key,state) else null
+            val event=events.firstOrNull{it.important}?:changed?:order?:events.firstOrNull{
+                p.type==AlertKind.WATCH||impact==null||it.train?.key!=first?.key
+            }
             if(event!=null){
                 val channel=when{event.important->RailNotice.RISK;event.title.contains("定刻")->RailNotice.BOARD;else->RailNotice.DELAY}
-                RailNotice.event(c,p.id*10+1,event.copy(title=p.first.station+"駅　"+event.title),channel,minOf(end-now,5*MINUTE),p.id)
+                RailNotice.event(c,p.id*10+1,event.copy(title=p.first.station+"駅　"+event.title),channel,minOf(end-now,5*MINUTE),p.id,p.first)
             }
             if(first!=null)state.put("key",first.key)
             if(first!=null && p.legs.size>1){

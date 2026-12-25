@@ -16,6 +16,29 @@ class AlertTest {
     private fun t(time:Int,delay:Int=0,number:String="123A")=Departure(time,time+delay,time+10+delay,
         "各駅停車","新宿","十条 → 板橋",false,true,now+120000,false,false,number)
 
+    @Test fun missedConnectionChangesEtaOnce(){
+        val p=plan.copy(route=true,legs=listOf(start,Config(line,3,-1,to=0)))
+        val feeds=listOf(BoardFeed(emptyList()),BoardFeed(listOf(t(486),t(494))))
+        val safe=tripImpact(p,feeds,t(472,1),now)!!
+        assertFalse(safe.affected)
+        val missed=tripImpact(p,feeds,t(472,2),now)!!
+        assertEquals(496,missed.scheduled)
+        assertEquals(504,missed.actual)
+        val memory=JSONObject()
+        assertTrue(impactChange(missed,"first",memory)!!.important)
+        assertNull(impactChange(missed,"first",memory))
+        assertNotNull(impactChange(safe,"first",memory))
+        assertNull(tripImpact(p,feeds.take(1),t(472),now))
+    }
+
+    @Test fun progressRequiresCurrentPosition(){
+        val train=t(472)
+        assertEquals(0,journeyProgress(start,train,now))
+        assertEquals(33,journeyProgress(start,train.copy(loc="板橋 → 池袋"),now))
+        assertNull(journeyProgress(start,train.copy(loc="池袋 → 板橋"),now))
+        assertNull(journeyProgress(start,train,now+3*MINUTE))
+    }
+
     @Test fun boardNoWalk(){
         val rows=eligible(start,BoardFeed(listOf(t(461),t(468,2),t(469),t(471))),now)
         assertEquals(listOf(470,471),rows.map{it.depart})

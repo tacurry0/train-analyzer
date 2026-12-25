@@ -1,0 +1,90 @@
+import {connections} from './connection.js';
+import {service} from './jc-data.js';
+export function atStation(graph,key){
+ const result=new Map();
+ for(const {line,i} of graph.stations.get(key)?.members||[]){
+  for(const dir of [1,-1]){
+   if(!line.stops[i+dir])continue;
+   const id=line.id+'/'+dir;
+   if(result.has(id))continue;
+   const stops=line.stops.filter((_,j)=>(j-i)*dir>0);
+   if(dir<0)stops.reverse();
+   const hubs=stops.map(s=>s[1]).filter(n=>/^(新宿|東京|池袋|上野|渋谷|品川|立川|八王子|大宮|千葉|横浜|大崎|川崎|赤羽|三鷹|小川|萩山|中野|大手町|所沢|東村山)$/.test(n));
+   const loop=line.id==='JR-East.Yamanote';
+   const end=line.id==='JR-East.ChuoRapid'&&dir>0&&stops.some(s=>s[1]==='高尾')?'高尾':stops.at(-1)[1];
+   const hub=line.code==='JC'&&hubs.includes('新宿')?'新宿':hubs[0];
+   const dirName=loop?(line.asc&&/Inner/i.test(dir>0?line.asc:line.desc)?'内回り':'外回り')+'・'+stops[0][1]:
+    [...new Set([hub||stops[0][1],end])].join('・');
+   result.set(id,{id,line,from:i,dir,to:i+dir,direction:dirName+'方面'});
+  }
+ }
+ return [...result.values()];
+}
+let legacy=false;
+export async function loadBoard(b,signal){
+ const {line,from,dir}=b;
+ if(!legacy){
+  const r=await fetch('./api/station?'+new URLSearchParams({line:line.id,from,dir}),{signal,cache:'no-store'});
+  if(r.ok)return r.json();
+  if(r.status!==404)throw Error();
+  legacy=true;
+ }
+ const loop=line.id==='JR-East.Yamanote';
+ const ids=line.stops.map((_,j)=>j).filter(j=>(j-from)*dir>0);
+ if(dir<0)ids.reverse();
+ const major=ids.slice(1).find(i=>/^(新宿|東京|立川|八王子|池袋|渋谷|大宮|品川|横浜|大手町|上野|三鷹|千葉|所沢)$/.test(line.stops[i][1]));
+ const targets=loop?[ids[0]]:[...new Set([ids[0],major,ids.at(-1)].filter(Number.isInteger))];
+ const parts=await Promise.all(targets.map(async to=>{
+  try{
+   const r=await fetch('./api/departures?'+new URLSearchParams({line:line.id,from,to}),{signal,cache:'no-store'});
+   const data=await r.json();
+   if(r.ok&&Array.isArray(data.rows)&&data.unavailable!=='table')return data;
+  }catch{}
+  return null;
+ }));
+ const ok=parts.filter(Boolean);
+ if(!ok.length)throw Error();
+ const map=new Map();
+ for(const t of ok.flatMap(b=>b.rows)){
+  const key=[t.number,t.time,t.kind,t.end].join('/');
+  if(!map.has(key)||map.get(key).at<t.at)map.set(key,{...t,arrival:null});
+ }
+ return {...ok[0],rows:[...map.values()],legacy:true};
+}
+// Calculate the earliest possible final arrival for every first-leg departure.
+// Each successive service is ranked by final arrival, including overtaking trains.
+export function fastest(parts,now,buffer){
+ const stages=parts.map(part=>connections([part],[],now,0).stages[0]);
+ let onward=null;
+ for(let i=stages.length-1;i>=0;i--){
+  const c=[];
+  for(const t of stages[i].rows){
+   if(t.arrive==null)continue;
+   if(!onward){c.push({t,end:t.arrive,path:[t]});continue}
+   let lo=0,hi=onward.length;
+   while(lo<hi){const m=(lo+hi)>>1;if(onward[m].t.depart<t.arrive+buffer)lo=m+1;else hi=m}
+   const next=onward[lo]?.best;
+   if(next)c.push({t,end:next.end,path:[t,...next.path]});
+  }
+  let best=null;
+  for(let j=c.length-1;j>=0;j--){
+   const entry=c[j];
+   if(!best||entry.end<=best.end)best={end:entry.end,path:entry.path};
+   entry.best=best;
+  }
+  onward=c;
+ }
+ return onward||[];
+}
+export function baseline(parts,first,now,buffer){
+ if(!first)return [];
+ const day=service(now);
+ const chosen=[first];let t=first;
+ for(const b of parts.slice(1)){
+  if(!b?.rows||service(b.ts).ymd!==day.ymd||t.arrival==null)break;
+  t=b.rows.filter(x=>x.time>=t.arrival+buffer).sort((a,b)=>a.time-b.time)[0];
+  if(!t)break;
+  chosen.push(t);
+ }
+ return chosen;
+}

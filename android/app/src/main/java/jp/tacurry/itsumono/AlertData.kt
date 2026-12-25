@@ -82,3 +82,42 @@ internal fun alightDue(mode:Int,leg:Config,t:Departure,now:Long):Boolean {
     val stops=if(t.validUntil>now)stopsLeft(leg,t.loc) else null
     return stops?.let{it in 0..mode}?: (remaining!=null&&remaining in 0..(mode*2))
 }
+
+// Compare the same first train's scheduled and actual connections, through the last leg.
+internal data class TripImpact(val target:String,val scheduled:Int,val actual:Int,val estimate:Boolean){
+    val affected get()=actual!=scheduled
+    fun label()=target+"　"+(if(estimate)"≈ " else "")+(if(affected)hm(scheduled)+" → " else "")+hm(actual)+" 着"
+}
+internal fun tripImpact(plan:AlertPlan,data:List<BoardFeed>,start:Departure,now:Long,
+                        firstConnection:Departure?=null):TripImpact?{
+    if(!plan.route||data.size!=plan.legs.size)return null
+    var original=start.arrival?.minus(start.delayMinutes)?:return null
+    var actual:Int=start.arrival
+    var approx=start.estimated
+    for(i in 1 until data.size){
+        val feed=data[i]
+        val scheduled=feed.rows.filter{it.time>=original+plan.transfer}.minByOrNull{it.time}?:return null
+        val earliest=max(minute(now),actual+plan.transfer)
+        val current=if(i==1&&firstConnection!=null) firstConnection.takeIf{!it.cancelled&&it.depart>=earliest}
+            else eligible(plan.legs[i],feed,now,earliest).firstOrNull()
+        original=scheduled.arrival?.minus(scheduled.delayMinutes)?:return null
+        actual=current?.arrival?:return null
+        approx=approx||scheduled.estimated||current.estimated
+    }
+    return TripImpact(plan.legs.last().destination(),original,actual,approx)
+}
+internal fun impactChange(impact:TripImpact?,key:String,memory:JSONObject):NoticeEvent?{
+    if(impact==null)return null
+    val slot="eta:"+key
+    val prior=memory.optInt(slot,impact.scheduled)
+    if(prior==impact.actual)return null
+    memory.put(slot,impact.actual)
+    return NoticeEvent(impact.target+"の到着見込みが変わりました",
+        (if(impact.estimate)"≈ " else "")+hm(prior)+" → "+hm(impact.actual)+" 着",impact.actual-prior>=5)
+}
+internal fun journeyProgress(c:Config,t:Departure,now:Long):Int?{
+    val total=stopsLeft(c,c.station+"付近")?:return null
+    val remaining=if(t.validUntil>now)stopsLeft(c,t.loc) else null
+    if(total<=0||remaining==null)return null
+    return (100*(total-remaining)/total).coerceIn(0,100)
+}

@@ -36,6 +36,7 @@ class RideService:Service(){
     private var options=listOf<Departure>()
     private var state=JSONObject()
     private var missing=0
+    private var impact:TripImpact?=null
     private var aboardAt=0L
     override fun onBind(intent:Intent?)=null
 
@@ -52,7 +53,7 @@ class RideService:Service(){
             plan=resolved
             pins=intent.getStringArrayListExtra("pins")?:listOf(intent.getStringExtra("pick")?:"")
             index=0;ready=now+resolved.first.walk*MINUTE
-            options=emptyList();selected=null;connecting=null;aboard=false;missing=0;state=JSONObject()
+            impact=null;options=emptyList();selected=null;connecting=null;aboard=false;missing=0;state=JSONObject()
             activePlan=p.id.takeIf{it>0}
             activePlan?.let{p.inWindow(now)?.let{begin->state=AlertStore.state(this,p,begin)}}
             running=true
@@ -71,7 +72,7 @@ class RideService:Service(){
                 if(!aboard){
                     val next=options.dropWhile{it.key!=selected?.key}.drop(1).firstOrNull()
                     if(next!=null){
-                        selected=next;connecting=null;pins=emptyList();missing=0
+                        impact=null;selected=next;connecting=null;pins=emptyList();missing=0
                         show(now)
                     }else update("次の便を確認できません",selected?.summary()?:"発車時刻を確認中…")
                 }
@@ -83,7 +84,7 @@ class RideService:Service(){
             }
             "transfer"->{
                 if(aboard&&connecting!=null&&index<p.legs.lastIndex){
-                    selected=connecting;connecting=null;index++;aboardAt=now;missing=0
+                    impact=null;selected=connecting;connecting=null;index++;aboardAt=now;missing=0
                     options=emptyList();show(now)
                 }
                 request()
@@ -100,7 +101,7 @@ class RideService:Service(){
         val c=p.legs[index]
         val now=System.currentTimeMillis()
         val walk=if(pos==0&&!aboard)((ready/MINUTE-now/MINUTE).toInt().coerceIn(0,60)) else 0
-        val query=p.copy(legs=listOf(c.copy(walk=walk,ready=0))+p.legs.drop(pos+1).take(1))
+        val query=p.copy(legs=listOf(c.copy(walk=walk,ready=0))+p.legs.drop(pos+1))
         io.execute{
             if(token!=generation)return@execute
             val boards=runCatching{AlertData.fetch(query,aboard)}.getOrNull()
@@ -153,7 +154,7 @@ class RideService:Service(){
             return
         }
         missing=0
-        changeFor(t,p.threshold,state)?.let{alarm(it)}
+        val delay=changeFor(t,p.threshold,state)
         if(index<p.legs.lastIndex && feeds.size>1 && !feeds[1].failed){
             val next=feeds[1]
             val planned=connecting?:next.rows.firstOrNull{it.key==pins.getOrNull(index+1)}
@@ -167,11 +168,18 @@ class RideService:Service(){
                 }
             }
         }
+        impact=tripImpact(p.copy(legs=p.legs.drop(index)),feeds,t,now,connecting)
+        val arrival=impactChange(impact,t.key,state)
+        when{
+            delay?.important==true->alarm(delay)
+            arrival!=null->alarm(arrival)
+            delay!=null&&impact==null->alarm(delay)
+        }
         show(now,board.failed)
     }
     private fun alarm(e:NoticeEvent){
         val channel=when{e.important->RailNotice.RISK;e.title.contains("定刻")->RailNotice.BOARD;else->RailNotice.DELAY}
-        RailNotice.event(this,if(e.important)42 else 41,e,channel)
+        RailNotice.event(this,if(e.important)42 else 41,e,channel,config=plan?.legs?.getOrNull(index))
     }
     private fun show(now:Long,offline:Boolean=false){
         val p=plan?:return
@@ -179,26 +187,31 @@ class RideService:Service(){
         val c=p.legs[index]
         val gap=t.depart-minute(now)
         val loc=if(t.validUntil>now&&t.validLocation())t.loc else ""
-        val title=if(aboard&&c.to!=null)c.line.name+"　"+c.destination()+"まで" else c.boardTitle()
+        val title=when{
+            aboard&&c.to!=null&&t.arrival!=null->c.destination()+"　"+(if(t.estimated||!t.delayKnown)"≈ " else "")+hm(t.arrival)+" 着"
+            aboard->c.boardTitle()
+            else->c.station+"駅　"+t.timeText()+" 発"
+        }
         val eta=t.arrival
         val until=eta?.minus(minute(now))
         val text=buildList{
             if(!aboard){
-                add(t.summary())
+                add(t.kind+"　"+t.destination())
                 add(if(gap<=0)"まもなく発車" else "発車まで ${gap}分")
                 if(loc.isNotEmpty())add(loc)
             }else{
-                if(c.to!=null&&eta!=null)add(c.destination()+"　"+(if(t.estimated||!t.delayKnown)"≈ " else "")+hm(eta)+" 着")
+                if(c.to!=null&&eta!=null)add(c.line.name+"　"+t.destination())
                 else add(t.kind+"　"+t.destination()+"　乗車中")
                 if(loc.isNotEmpty())add(loc)
                 if(c.to==null&&loc.isEmpty())add("降車駅は経路から指定できます")
             }
+            if(!offline&&(!aboard||index<p.legs.lastIndex))impact?.let{add(it.label())}
             if(offline)add("運行情報を再確認中")
-            if(index<p.legs.lastIndex)connecting?.let{
+            if(index<p.legs.lastIndex&&!offline)connecting?.let{
                 add(p.legs[index+1].station+"　"+it.timeText()+" 発　"+it.destination())
             }
         }.joinToString("\n")
-        update(title,text,if(!aboard)hm(t.depart) else eta?.let{hm(it)}?:"乗車中")
+        update(title,text,if(!aboard)hm(t.depart) else eta?.let{hm(it)}?:"乗車中",if(aboard&&!offline)journeyProgress(c,t,now) else null)
         if(aboard){
             val transfer=index<p.legs.lastIndex
             if(!state.optBoolean("arrive:$index")&&alightDue(p.alight,c,t,now)){
@@ -219,8 +232,8 @@ class RideService:Service(){
             if(c.to==null&&now-aboardAt>=30*MINUTE)end()
         }
     }
-    private fun update(title:String,body:String,chip:String=""){
-        val n=RailNotice.live(this,title,body,aboard,connecting!=null,chip)
+    private fun update(title:String,body:String,chip:String="",progress:Int?=null){
+        val n=RailNotice.live(this,title,body,aboard,connecting!=null,chip,progress)
         RailNotice.manager(this).notify(RailNotice.LIVE_ID,n)
     }
     private fun end(){

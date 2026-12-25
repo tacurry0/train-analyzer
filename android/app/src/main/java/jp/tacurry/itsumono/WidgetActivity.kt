@@ -26,7 +26,9 @@ class WidgetActivity:BoardActivity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         Boards.migrate(this)
-        if(intent.action==Intent.ACTION_PICK&&callingPackage==packageName){
+        val fromStation=if(callingPackage==packageName)Profile.decode(intent.getStringExtra("boardProfile")) else null
+        if(fromStation!=null)editor(0,fromStation)
+        else if(intent.action==Intent.ACTION_PICK&&callingPackage==packageName){
             editing=true
             val body=page("通知する駅")
             val pick=button("駅・路線・方面を選択",true){

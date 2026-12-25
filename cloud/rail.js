@@ -1,9 +1,8 @@
 import {service,validPeriod} from '../dist/jc-data.js';
 const railMemo=new Map(),tableMemo=new Map();
-const jrLines=new Set('Yamanote KeihinTohokuNegishi ChuoRapid ChuoSobuLocal SaikyoKawagoe ShonanShinjuku SobuRapid JobanRapid JobanLocal Keiyo Tokaido Yokosuka Utsunomiya Takasaki SotetsuDirect Musashino Joban Chuo Sobu Kawagoe Nambu Yokohama Ome NaritaAirportBranch Narita NaritaAbikoBranch Uchibo Sotobo'.split(' '));
 const routeCodes={SaikyoKawagoe:'JA',JobanRapid:'JJ',Keiyo:'JE',Takasaki:'JU',Utsunomiya:'JU',SotetsuDirect:'JS'};
 export const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
-export const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&id.startsWith('JR-East.')&&jrLines.has(id.slice(8));
+export const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&/^JR-East\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(id)&&id.length<=90;
 const short=x=>typeof x==='string'?x.split('.').at(-1):'';
 const railJson=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 async function upstream(env,type,operator,params={},ttl=3600000){
@@ -43,13 +42,17 @@ function timeValue(s){
  if(typeof s!=='string'||!/^([01][0-9]|2[0-6]):[0-5][0-9]$/.test(s))return -1;
  const n=Number(s.slice(0,2))*60+Number(s.slice(3));return n<180?n+1440:n;
 }
+function platform(stop){
+ const v=stop['odpt:platformNumber']??stop['odpt:platform']??stop['odpt:departurePlatformNumber'];
+ return /^[0-9０-９]{1,2}[A-Za-z]?$/.test(String(v))?String(v):undefined;
+}
 export function reduceRuns(raw,id,day){
  const runs=[];
  for(const r of raw){
   if(r?.['odpt:railway']!=='odpt.Railway:'+id||r['odpt:calendar']!=='odpt.Calendar:'+day.cal)continue;
   const list=r['odpt:trainTimetableObject'];
   if(!Array.isArray(list)||!list.length)continue;
-  const stops=list.map(s=>[short(s['odpt:departureStation']||s['odpt:arrivalStation']),timeValue(s['odpt:departureTime']),timeValue(s['odpt:arrivalTime'])]);
+  const stops=list.map(s=>[short(s['odpt:departureStation']||s['odpt:arrivalStation']),timeValue(s['odpt:departureTime']),timeValue(s['odpt:arrivalTime']),platform(s)]);
   const kind=short(r['odpt:trainType']);
   runs.push({number:runNo(r),stops,end:short(r['odpt:destinationStation']?.[0])||stops.at(-1)[0],kind:railKinds[kind]||'種別未確認',dir:r['odpt:railDirection']||''});
  }
@@ -130,9 +133,9 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0){
   const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
   const loc=labels.has(r?.a)?labels.get(r.a)+(labels.has(r.b)?' → '+labels.get(r.b):'付近'):'位置未確認';
   // ODPT may provide only a departure time at an intermediate stop.
-  const [,outTime,inTime]=run.stops[j];
+  const [,outTime,inTime,destinationPlatform]=run.stops[j];
   const arrival=to==null?null:inTime>=time?inTime:outTime>=time?outTime:null;
-  (departed?inTransit:rows).push({approx:run.approx,number,time,arrival,departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||'',loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
+  (departed?inTransit:rows).push({approx:run.approx,platform:run.stops[i][3],destinationPlatform,number,time,arrival,departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||'',loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
  }
  rows.sort((x,y)=>x.time-y.time);
  // Keep later connections even when a preceding journey takes more than two hours.
@@ -145,7 +148,7 @@ async function stationRuns(env,line,from,to,day,direction){
  const read=async code=>{
   const raw=await upstream(env,'StationTimetable',op,{station:'odpt.Station:'+id+'.'+code,calendar:'odpt.Calendar:'+day.cal});
   return raw.filter(r=>r['odpt:railway']==='odpt.Railway:'+id&&(!dir||r['odpt:railDirection']===dir)).flatMap(r=>(r['odpt:stationTimetableObject']||[]).map(x=>({
-   dir:r['odpt:railDirection'],number:runNo(x),time:timeValue(x['odpt:departureTime']),end:short(x['odpt:destinationStation']?.[0]),kind:short(x['odpt:trainType'])
+   dir:r['odpt:railDirection'],number:runNo(x),time:timeValue(x['odpt:departureTime']),end:short(x['odpt:destinationStation']?.[0]),kind:short(x['odpt:trainType']),platform:platform(x)
   })));
  };
  const [src,dst]=await Promise.all([read(a),b?read(b).catch(()=>[]):[]]);
@@ -155,15 +158,16 @@ async function stationRuns(env,line,from,to,day,direction){
   const k=line.stops.findIndex(t=>t[0]===x.end);
   if(to==null){
    if(!dir&&(k<0||Math.sign(k-from)!==direction))continue;
-   runs.push({...x,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1],[x.end,-1,-1]]});
+   runs.push({...x,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1,x.platform],[x.end,-1,-1]]});
    continue;
   }
   if(k>=0&&(k-to)*(to-from)<0)continue;
   const match=dst.find(y=>x.number&&x.number===y.number&&x.dir===y.dir&&y.time>x.time);
+  if(op==='JR-East'&&!match)continue;
   if(direction&&!match&&!(k===to&&dir))continue;
   if(!match&&k<0&&(!dir||x.dir!==dir))continue;
   const eta=match?.time??x.time+Math.max(2,Math.round(Math.abs(to-from)*(/Express|Rapid/.test(x.kind)?1.55:2.25)));
-  runs.push({...x,approx:!match,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1],[b,eta,-1]]});
+  runs.push({...x,approx:!match,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1,x.platform],[b,eta,-1]]});
  }
  return runs;
 }
@@ -189,8 +193,44 @@ export async function boardFor(env,id,from,to,direction=0){
    scheduled?[]:upstream(env,'Train',op,{railway:'odpt.Railway:'+id},30000),
    scheduled?upstream(env,'TrainInformation',op,{},30000):[]
   ]);
-  const ts=Date.now(),board=railBoard(line,network,table.value||[],live.value||[],from,to,ts,direction);
+  // Not every catalog entry includes a train timetable. Try a station timetable separately.
+  let runs=table.value||[],stationOnly=station;
+  if(op==='JR-East'&&!runs.length){
+   const alt=await stationRuns(env,line,from,to,day,direction).catch(()=>null);
+   if(alt?.length){runs=alt;stationOnly=true}
+  }
+  const ts=Date.now(),board=railBoard(line,network,runs,live.value||[],from,to,ts,direction);
   const names=new Map(network.flatMap(l=>l.stops));
   const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
-  return {...board,statusFailed:status.status==='rejected',ts,scheduled,station,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
+  return {...board,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
+}
+
+
+// One direction includes all stopping services, even if they skip the next station.
+export async function stationBoard(req,env){
+ const q=new URL(req.url).searchParams,line=q.get('line'),from=Number(q.get('from')),dir=Number(q.get('dir'));
+ if(!allowedLine(line)||!/^\d{1,3}$/.test(q.get('from'))||![1,-1].includes(dir))return railJson({error:'station'},400);
+ try{
+  const b=await boardFor(env,line,from,null,dir);
+  const {ts,scheduled,unavailable,rows,count,message}=b;
+  return railJson({ts,scheduled,unavailable,rows,count,message});
+ }catch(e){return railJson({error:'station'},e.status||502)}
+}
+export async function trainStops(req,env){
+ const q=new URL(req.url).searchParams,id=q.get('line'),from=Number(q.get('from')),num=q.get('number'),time=Number(q.get('time'));
+ if(!allowedLine(id)||!/^\d{1,3}$/.test(q.get('from'))||!num||num.length>80||!/^\d{1,4}$/.test(q.get('time')))return railJson({error:'train'},400);
+ try{
+  const all=await getNetwork(env,id.split('.')[0]),line=all.find(l=>l.id===id);
+  const a=line?.stops[from]?.[0];
+  if(!a)return railJson({error:'station'},400);
+  const day=service(Date.now());
+  if(q.get('date')!==day.ymd)return railJson({error:'date'},409);
+  const runs=await getRuns(env,id,day);
+  const hits=runs.filter(r=>r.number===num&&r.stops.some(s=>s[0]===a&&s[1]===time));
+  if(hits.length!==1)return railJson({stops:[]});
+  const names=new Map(all.flatMap(l=>l.stops)),run=hits[0];
+  const stops=run.stops.slice(run.stops.findIndex(s=>s[0]===a&&s[1]===time))
+   .filter(([,d,a])=>a>=0||d>=0).map(([code,dep,arr,platform])=>({name:names.get(code)||connectingDestinations[code]||code,dep,arr,platform}));
+  return railJson({stops});
+ }catch{return railJson({error:'details'},502)}
 }

@@ -125,7 +125,7 @@ internal fun Config.boardTitle()=station+"駅　"+line.name
 internal fun Config.destination()=to?.let{line.stops[it]}?:line.direction(from,dir)
 internal fun Config.legTitle()=station+" → "+destination()
 
-data class NoticeEvent(val title:String,val body:String,val important:Boolean=false)
+data class NoticeEvent(val title:String,val body:String,val important:Boolean=false,val train:Departure?=null)
 
 // Keep an independent baseline per service. Missing observations never mean “recovered”.
 internal fun changeFor(t:Departure,threshold:Int,memory:JSONObject):NoticeEvent?{
@@ -133,7 +133,7 @@ internal fun changeFor(t:Departure,threshold:Int,memory:JSONObject):NoticeEvent?
     if(t.cancelled){
         if(memory.optInt(k)==-1)return null
         memory.put(k,-1)
-        return NoticeEvent("運休が確認されました",t.summary(),true)
+        return NoticeEvent("運休が確認されました",t.summary(),true,t)
     }
     if(!t.delayKnown||t.subMinute)return null
     val d=t.delayMinutes
@@ -149,7 +149,7 @@ internal fun changeFor(t:Departure,threshold:Int,memory:JSONObject):NoticeEvent?
     if(title!=null||prev==null||prev<threshold)memory.put(k,d)
     if(title==null || (title=="定刻に戻りました"&&!memory.optBoolean("warn:$k")))return null
     memory.put("warn:$k",d>0)
-    return NoticeEvent(title,t.summary(),d>=10)
+    return NoticeEvent(title,t.summary(),d>=10,t)
 }
 
 internal fun transferWarning(arrive:Int,planned:Departure,next:Departure?,minimum:Int,station:String):NoticeEvent?{
