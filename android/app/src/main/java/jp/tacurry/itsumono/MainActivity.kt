@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/2.0"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/2.1"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -88,6 +88,11 @@ class MainActivity : Activity() {
                             openTab(target,Intent(this@MainActivity,target).putExtra("entry",u.path))
                         }
                         "/android-trip"->trip()
+                        "/android-trip-action"->{
+                            val command=u.getQueryParameter("action")
+                            if(r.hasGesture()&&RideService.running&&command in setOf("transfer","next","undo","aboard"))
+                                startService(Intent(this@MainActivity,RideService::class.java).setAction(command))
+                        }
                         "/android-backup"->if(r.hasGesture())backup()
                         "/android-shortcut"->if(r.hasGesture())shortcut()
                         "/android-style"->style(u.getQueryParameter("theme"),u.getQueryParameter("scale"))
@@ -98,6 +103,7 @@ class MainActivity : Activity() {
                     return true
                 }
                 override fun onPageFinished(v:WebView,url:String){
+                    openRide(intent)
                     val initial=intent.getStringExtra("tab")
                     if(initial!=null){
                         intent.removeExtra("tab")
@@ -153,11 +159,26 @@ class MainActivity : Activity() {
     }
     override fun onResume(){super.onResume();web.removeCallbacks(monitor);web.post(monitor)}
     override fun onPause(){web.removeCallbacks(monitor);super.onPause()}
-    private fun trip(){
+    override fun onNewIntent(i:Intent){
+        super.onNewIntent(i)
+        openRide(i)
+    }
+    private fun openRide(i:Intent){
+        val action=i.getStringExtra("ridePanel")?:return
+        i.removeExtra("ridePanel")
+        trip(action=="alarm")
+    }
+    private fun trip(alarmOnly:Boolean=false){
         val data=RideService.snapshot?:return
         val choices=linkedMapOf<String,String>()
-        if(!data.optBoolean("aboard")){choices["乗車した"]="aboard";choices["次の便"]="next"}
-        else if(data.optBoolean("transfer"))choices["乗り換えた"]="transfer"
+        if(!data.optBoolean("aboard")){choices["乗車した"]="aboard";if(data.optBoolean("next"))choices["次の便"]="next"}
+        else{
+            if(data.optBoolean("transfer")||data.optBoolean("confirm"))choices["乗り換えた"]="transfer"
+            if(data.optBoolean("confirm"))choices["まだ乗っていない"]="next"
+            else if(data.optBoolean("next"))choices["次の便"]="next"
+            choices[if(data.optInt("index")==0)"乗車を取り消す" else "乗り換えを取り消す"]="undo"
+        }
+        if(data.has("changeAt"))choices[data.optString("changeAt")+"の最低乗換時間　"+data.optInt("minimum")+"分"]="buffer"
         val modes=listOf(0,1,2,5)
         val labels=arrayOf("オフ","1駅前","2駅前","5分前")
         if(data.optBoolean("target"))choices["降車アラーム　"+labels[modes.indexOf(data.optInt("alarm")).coerceAtLeast(0)]]="alarm"
@@ -166,15 +187,25 @@ class MainActivity : Activity() {
             if(RideService.running)startService(Intent(this,RideService::class.java).setAction(command).putExtra("mode",alarm))
             web.postDelayed({web.removeCallbacks(monitor);web.post(monitor)},300)
         }
+        if(alarmOnly){
+            AlertDialog.Builder(this).setTitle("降車アラーム").setSingleChoiceItems(labels,modes.indexOf(data.optInt("alarm"))){dialog,i->
+                send("alarm",modes[i]);dialog.dismiss()
+            }.show()
+            return
+        }
         val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
         panel.addView(TextView(this).apply{setPadding(50,24,40,24);textSize=17f;text=data.optString("details",data.optString("short"))})
-        val dialog=AlertDialog.Builder(this).setTitle(data.optString("title")).setView(panel).setNegativeButton("閉じる",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(data.optString("title")).setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("閉じる",null).create()
         for((title,cmd) in choices)panel.addView(Button(this).apply{
             text=title
             setOnClickListener{
                 dialog.dismiss()
                 if(cmd=="alarm")AlertDialog.Builder(this@MainActivity).setTitle("降車アラーム").setItems(labels){_,i->send(cmd,modes[i])}.show()
-                else send(cmd)
+                else if(cmd=="buffer"){
+                    val times=listOf(-1,0,2,3,4,5,6,7,8,10,12,15,20)
+                    AlertDialog.Builder(this@MainActivity).setTitle(data.optString("changeAt")+"の最低乗換時間")
+                        .setItems(times.map{if(it<0)"共通設定に戻す" else it.toString()+"分"}.toTypedArray()){_,i->send(cmd,times[i])}.show()
+                }else send(cmd)
             }
         })
         dialog.show()

@@ -14,7 +14,7 @@ data class BoardFeed(val rows:List<Departure>,val riding:List<Departure> = empty
         val pos=positions.singleOrNull { it.optString("no")==t.number && it.optLong("until")>now }?:return same
         val d=pos.optInt("delay",-1)
         val add=max(d,0)
-        return t.copy(loc=pos.optString("loc"),validUntil=pos.optLong("until"),delayKnown=d>=0,subMinute=false,
+        return t.copy(loc=pos.optString("loc"),stopsRemaining=null,validUntil=pos.optLong("until"),delayKnown=d>=0,subMinute=false,
             arrival=t.arrival?.let{it-t.delayMinutes+add},depart=t.time+add)
     }
 }
@@ -92,7 +92,7 @@ internal fun alightDue(mode:Int,leg:Config,t:Departure,now:Long):Boolean {
     if(mode==0||leg.to==null)return false
     val remaining=t.arrival?.minus(minute(now))
     if(mode==5)return remaining!=null&&remaining in 0..5
-    val stops=if(t.validUntil>now)stopsLeft(leg,t.loc) else null
+    val stops=if(t.validUntil>now)t.stopsRemaining?:stopsLeft(leg,t.loc) else null
     return stops?.let{it in 0..mode}?: (remaining!=null&&remaining in 0..(mode*2))
 }
 
@@ -102,20 +102,22 @@ internal data class TripImpact(val target:String,val scheduled:Int,val actual:In
     fun label()=target+"　"+(if(estimate)"≈ " else "")+(if(affected)hm(scheduled)+" → " else "")+hm(actual)+" 着"
 }
 internal fun tripImpact(plan:AlertPlan,data:List<BoardFeed>,start:Departure,now:Long,
-                        firstConnection:Departure?=null):TripImpact?{
+                        firstConnection:Departure?=null,minimum:(Config)->Int={plan.transfer}):TripImpact?{
     if(!plan.route||data.size!=plan.legs.size)return null
     var original=start.arrival?.minus(start.delayMinutes)?:return null
     var actual:Int=start.arrival
-    var approx=start.estimated
+    var approx=start.estimated||!start.delayKnown
     for(i in 1 until data.size){
         val feed=data[i]
-        val scheduled=feed.rows.filter{it.time>=original+plan.transfer}.minByOrNull{it.time}?:return null
-        val earliest=max(minute(now),actual+plan.transfer)
+        val buffer=minimum(plan.legs[i])
+        if(feed.failed)return null
+        val scheduled=feed.rows.filter{it.time>=original+buffer}.minByOrNull{it.time}?:return null
+        val earliest=max(minute(now),actual+buffer)
         val current=if(i==1&&firstConnection!=null) firstConnection.takeIf{!it.cancelled&&it.depart>=earliest}
             else eligible(plan.legs[i],feed,now,earliest).firstOrNull()
         original=scheduled.arrival?.minus(scheduled.delayMinutes)?:return null
         actual=current?.arrival?:return null
-        approx=approx||scheduled.estimated||current.estimated
+        approx=approx||scheduled.estimated||current.estimated||!current.delayKnown
     }
     return TripImpact(plan.legs.last().destination(),original,actual,approx)
 }

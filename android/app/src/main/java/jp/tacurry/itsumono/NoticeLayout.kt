@@ -45,7 +45,7 @@ internal object NoticeLayout {
         fun view(compact:Boolean):RemoteViews{
             val h=if(compact)48 else r.height
             val bitmap=Bitmap.createBitmap(540,h*3/2,Bitmap.Config.ARGB_8888)
-            BoardPainter(bitmap,r.leg,Result(listOf(r.train),emptyList()),360f,h.toFloat(),false,100,false)
+            BoardPainter(bitmap,if(r.switching)r.next else r.leg,Result(listOf(r.train),emptyList()),360f,h.toFloat(),false,100,false)
                 .ride(r,compact)
             return RemoteViews(c.packageName,R.layout.notice_board).apply{
                 setImageViewBitmap(R.id.notice_image,bitmap)

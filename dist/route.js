@@ -4,6 +4,7 @@ import {connections,observations} from './connection.js';
 import {canon,makeGraph} from './network.js';
 import {jst,dayLabel,isTime} from './core.js';
 import {hm,service,changes,describe,inWindow} from './jc-data.js';
+let liveRide=null,rideStamp="";
 const $=id=>document.getElementById(id);
 function el(tag,txt='',cls=''){
  const node=document.createElement(tag);node.className=cls;node.textContent=txt;return node;
@@ -548,6 +549,7 @@ function draw(){
   }
   list.append(panel);
  });
+ syncRide();
  fitBoard();
  expiryTimer=setTimeout(()=>{draw();if(!busy)notify(false)},Math.max(100,next+50));
 }
@@ -932,6 +934,7 @@ async function refreshStation(){
  if(!document.hidden)stationTick=setTimeout(refreshStation,60000);
 }
 function drawStation(){
+ syncRide();
  if(!stationMode)return;
  clearTimeout(stationExpiry);
  const list=$('legs'),now=Date.now(),all=[],empty=[],seen=boards.filter(b=>!prefs[b.id]?.hide);
@@ -1211,11 +1214,62 @@ $('backup').onclick=()=>location.href='/android-backup';
 $('travel').onclick=()=>location.href=$('onTrip').hidden?'/android-ride':'/android-trip';
 $('routeAlert').onclick=()=>location.href='/android-plan';
 $('onTrip').onclick=()=>location.href='/android-trip';
+function syncRide(){
+ const s=liveRide,panel=$('ridePanel');
+ const same=s?.aboard&&!stationMode&&s.legs?.length===legs.length&&legs.every((l,i)=>{
+  const leg=s.legs[i];return leg.id===l.line&&leg.from===l.from&&leg.to===l.to;
+ });
+ panel.hidden=!same;
+ document.body.classList.toggle('tripFocus',!!same);
+ if(!same){panel.replaceChildren();rideStamp='';return}
+ const stamp=JSON.stringify(s);
+ if(rideStamp===stamp)return;
+ rideStamp=stamp;
+ const open=panel.querySelector('details')?.open;
+ const previous=el('details');
+ previous.open=!!open;
+ previous.append(el('summary','乗車済みの区間　'+(s.index+1)));
+ for(const leg of s.legs.slice(0,s.index+1))previous.append(el('p',leg.text));
+ function timeLine(label,old,actual,est,suffix='着'){
+  const row=el('div','','rideTime');
+  row.append(el('strong',label));
+  if(actual!=null){
+   const digits=timePair(old,actual,est&&old===actual);
+   digits.append(el('small',' '+suffix));row.append(digits);
+  }else row.append(el('span','未確認'));
+  return row;
+ }
+ const next=el('div','','rideBoard'),actions=el('div','','rideActions');
+ const action=(title,command)=>btn(title,()=>{location.href='/android-trip-action?action='+command});
+ if(s.changeLine){
+  const cap=el('div','','rideCap');
+  cap.append(el('b',(s.near?'まもなく ':'')+s.viaName),el('span',s.gap));
+  next.append(cap);
+  if(s.ask)next.append(el('p','この便に乗り換えましたか？','rideRisk'));
+  else if(s.missed)next.append(el('p',s.missed+' の便から変更','rideRisk'));
+  next.append(el('p',s.changeLine+(s.platform?'　'+s.platform+'番線':'')),
+   timeLine(s.changeEnd||'次の便',s.changeOld,s.changeTime,false,'発'));
+  if(s.changeLoc)next.append(el('p',s.changeLoc));
+  if(s.later)next.append(el('p','次発　'+s.later,'rideLater'));
+  if(s.confirm||s.next)actions.append(action(s.confirm?'未乗車':'次の便','next'));
+  if(s.transfer||s.confirm)actions.append(action('乗り換えた','transfer'));
+ }
+ const current=el('div','','rideCurrent');
+ current.append(el('p',s.currentLine+(s.location?'　'+s.location:'')));
+ if(s.changeLine)current.append(timeLine(s.viaName+(s.arrivalPlatform?'　'+s.arrivalPlatform+'番線':''),s.viaOld,s.viaTime,s.viaEstimate));
+ current.append(timeLine(s.destination,s.originalEta,s.eta,s.estimate));
+ const tools=el('div','','rideTools');
+ tools.append(action(s.index?'乗り換えを取り消す':'乗車を取り消す','undo'),btn('アラーム・終了',()=>$('onTrip').click()));
+ panel.replaceChildren(...(s.changeLine?[next]:[]),current,actions,previous,tools);
+}
 window.trainRide=status=>{
+ liveRide=status;
  $('onTrip').hidden=!status;
  document.body.classList.toggle('riding',!!status);
  $('onTrip').replaceChildren(el('strong',status?.title||''),el('span',status?.short||''));
+ for(const mini of document.querySelectorAll('.miniTrip'))mini.textContent=$('onTrip').innerText;
  $('travel').textContent=status?'案内中　›':'この経路で移動する';
+ syncRide();
 };
 window.trainTab=key=>{
  for(const d of document.querySelectorAll('dialog[open]'))d.close();

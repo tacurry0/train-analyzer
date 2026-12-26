@@ -11,12 +11,18 @@ android {
         applicationId "jp.tacurry.itsumono"
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName "2.0"
+        versionCode 11
+        versionName "2.1"
     }
 
     buildTypes {
         debug { applicationIdSuffix ".board" }
+        preview {
+            initWith debug
+            applicationIdSuffix ".guide"
+            debuggable false
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled false
         }

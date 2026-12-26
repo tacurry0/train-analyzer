@@ -42,8 +42,8 @@ function timeValue(s){
  if(typeof s!=='string'||!/^([01][0-9]|2[0-6]):[0-5][0-9]$/.test(s))return -1;
  const n=Number(s.slice(0,2))*60+Number(s.slice(3));return n<180?n+1440:n;
 }
-function platform(stop){
- const v=stop['odpt:platformNumber']??stop['odpt:platform']??stop['odpt:departurePlatformNumber'];
+function platform(stop,arrival=false){
+ const v=stop[arrival?'odpt:arrivalPlatformNumber':'odpt:departurePlatformNumber']??stop['odpt:platformNumber']??stop['odpt:platform'];
  return /^[0-9０-９]{1,2}[A-Za-z]?$/.test(String(v))?String(v):undefined;
 }
 export function reduceRuns(raw,id,day){
@@ -52,7 +52,7 @@ export function reduceRuns(raw,id,day){
   if(r?.['odpt:railway']!=='odpt.Railway:'+id||r['odpt:calendar']!=='odpt.Calendar:'+day.cal)continue;
   const list=r['odpt:trainTimetableObject'];
   if(!Array.isArray(list)||!list.length)continue;
-  const stops=list.map(s=>[short(s['odpt:departureStation']||s['odpt:arrivalStation']),timeValue(s['odpt:departureTime']),timeValue(s['odpt:arrivalTime']),platform(s)]);
+  const stops=list.map(s=>[short(s['odpt:departureStation']||s['odpt:arrivalStation']),timeValue(s['odpt:departureTime']),timeValue(s['odpt:arrivalTime']),platform(s),platform(s,true)]);
   const kind=short(r['odpt:trainType']);
   runs.push({number:runNo(r),stops,end:short(r['odpt:destinationStation']?.[0])||stops.at(-1)[0],kind:railKinds[kind]||'種別未確認',dir:r['odpt:railDirection']||''});
  }
@@ -118,10 +118,14 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0){
   const number=run.number;
   let r=number&&counts.get(number)===1?byNo.get(number):null;
   if(r&&r.dir&&run.dir&&r.dir!==run.dir)r=null;
-  let departed=false;
+  let departed=false,remainingStops;
   if(r){
    const where=run.stops.findIndex(x=>x[0]===r.a);
    if(where>=j)continue;
+   // Only count known calls of this particular train. Passing stations are not calls.
+   if(to!=null&&!run.approx&&where>=i&&(!r.b||run.stops.slice(where+1,j+1).some(x=>x[0]===r.b))){
+    remainingStops=run.stops.slice(where+1,j+1).filter(([,dep,arr])=>dep>=0||arr>=0).length;
+   }
    departed=where>i||where===i&&!!r.b;
    if(!circular&&!oedo&&where<0){
     const k=line.stops.findIndex(x=>x[0]===r.a);
@@ -133,9 +137,10 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0){
   const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
   const loc=labels.has(r?.a)?labels.get(r.a)+(labels.has(r.b)?' → '+labels.get(r.b):'付近'):'位置未確認';
   // ODPT may provide only a departure time at an intermediate stop.
-  const [,outTime,inTime,destinationPlatform]=run.stops[j];
+  const [,outTime,inTime]=run.stops[j];
+  const destinationPlatform=run.stops[j].length>=5?run.stops[j][4]:run.stops[j][3];
   const arrival=to==null?null:inTime>=time?inTime:outTime>=time?outTime:null;
-  (departed?inTransit:rows).push({approx:run.approx,platform:run.stops[i][3],destinationPlatform,number,time,arrival,departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||'',loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
+  (departed?inTransit:rows).push({approx:run.approx,platform:run.stops[i][3],destinationPlatform,remainingStops,number,time,arrival,departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||'',loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
  }
  rows.sort((x,y)=>x.time-y.time);
  // Keep later connections even when a preceding journey takes more than two hours.

@@ -7,10 +7,10 @@ import {holidayDates} from '../dist/jc-data.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const enc=new TextEncoder();
 const clockDay=86400000,minute=60000,jst=9*3600000;
-const client=env=>{
- if(!env.SUBS||!env.FCM_SERVICE_ACCOUNT||!env.FCM_CLIENT)return null;
+const client=(env,config=env.FCM_CLIENT)=>{
+ if(!env.SUBS||!env.FCM_SERVICE_ACCOUNT||!config)return null;
  try{
-  const {apiKey,appId,senderId,projectId,packageName}=JSON.parse(env.FCM_CLIENT);
+  const {apiKey,appId,senderId,projectId,packageName}=JSON.parse(config);
   const account=JSON.parse(env.FCM_SERVICE_ACCOUNT);
   if(!apiKey||!appId||!senderId||!projectId||!account.client_email||!account.private_key||projectId!==account.project_id)return null;
   return {apiKey,appId,senderId,projectId,packageName,enabled:true,morning:1};
@@ -18,8 +18,10 @@ const client=env=>{
 };
 export const androidReady=env=>!!client(env);
 export function androidConfig(req,env){
- const cfg=client(env);
- if(cfg&&cfg.packageName===new URL(req.url).searchParams.get('app'))return json(cfg);
+ const app=new URL(req.url).searchParams.get('app');
+ const primary=client(env);
+ const cfg=primary?.packageName===app?primary:primary&&client(env,env.FCM_CLIENT_GUIDE);
+ if(cfg&&cfg.packageName===app&&cfg.projectId===primary.projectId)return json(cfg);
  return json({enabled:false},503);
 }
 const valid=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;

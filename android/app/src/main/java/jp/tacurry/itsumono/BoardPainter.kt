@@ -100,11 +100,84 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         text(t.destination(),264f,y,w-274f,row,17f,white,true,1)
     }
     // Logical width is always 360. The OS supplies the notification header and actions.
+    private fun pair(old:Int?,value:Int,x:Float,y:Float,width:Float,height:Float,size:Float,suffix:String,estimate:Boolean=false){
+        val changed=old!=null&&old!=value
+        val left=if(changed)width*.43f else 0f
+        if(changed)text(hm(old!!)+" →",x,y+1,left-4,height,size*.64f,gray,false,1)
+        text((if(estimate&&!changed)"≈ " else "")+hm(value)+suffix,x+left,y,width-left,height,size,
+            if(changed)yellow else white,true,1)
+    }
+    private fun connectionBoard(r:RideCard,compact:Boolean){
+        val c=r.next!!
+        val t=r.change
+        val gap=r.gap
+        val tone=when{
+            r.offline||r.link.unavailable->gray
+            r.confirm!=null->yellow
+            gap==null||gap<r.minimum->red
+            gap<=r.minimum+1->yellow
+            else->white
+        }
+        val head=if(compact)48f else 33f
+        box(0f,0f,w,head,0xff202d3b.toInt())
+        box(10f,head/2-11,22f,22f,color,4f)
+        box(13f,head/2-8,16f,16f,white,1.5f)
+        text(c.line.code,14f,0f,14f,head,12f,black)
+        val station=r.transferName.orEmpty()
+        if(compact){
+            text(if(r.near)"まもなく "+r.station else station,40f,0f,90f,head,18f,white,true,-1)
+            if(r.near&&r.train.arrival!=null)pair(r.train.arrival-r.train.delayMinutes,r.train.arrival,131f,0f,138f,head,23f,"着")
+            else if(t!=null)pair(t.time,t.depart,131f,0f,138f,head,23f,"発")
+            else text(c.line.name,131f,0f,138f,head,15f)
+            text(r.changeText,275f,0f,75f,head,16f,tone,true,1)
+            return
+        }
+        val first=when{
+            r.confirm!=null->"乗り換えましたか？"
+            r.near->"まもなく "+r.station
+            else->station+"駅"
+        }
+        val span=min(143f,first.length*17f)
+        text(first,40f,0f,span,head,17f,white,true,-1)
+        text(c.line.name,49f+span,0f,207f-span,head,14f,gray,true,-1)
+        text(r.changeText,260f,0f,89f,head,17f,tone,true,1)
+        if(t==null)text(if(r.offline)"運行情報を再確認中" else "次の便を確認できません",12f,34f,336f,70f,18f,gray)
+        else{
+            val desc=if(t.platform.isNotBlank())t.platform+"番線" else t.kind
+            text(desc,12f,34f,82f,42f,18f,accent,true,-1)
+            pair(t.time,t.depart,96f,33f,152f,43f,28f,"発",!t.delayKnown)
+            text(t.destination(),255f,34f,94f,42f,20f,white,true,1)
+            box(12f,76f,336f,1f,rule)
+            val missed=r.link.missed
+            val later=r.following
+            val hint=when{
+                r.confirm!=null->hm(r.confirm.depart)+"発 "+r.confirm.destination()+" に乗車しましたか？"
+                missed!=null->hm(missed.depart)+"発 "+(if(missed.cancelled)"運休" else "接続困難")+" → "+hm(t.depart)+"発に変更"
+                later!=null->"次発　"+clockPair(later.time,later.depart)+"　"+later.destination()
+                else->""
+            }
+            text(hint,12f,78f,336f,23f,15f,if(missed!=null)red else gray,true,-1)
+            val where=if(t.validLocation())"乗換先　"+t.loc else ""
+            text(where,12f,101f,336f,21f,13f,gray,false,-1)
+        }
+        box(0f,126f,w,56f,0xff15212d.toInt())
+        box(0f,126f,w,1f,rule)
+        box(180f,132f,1f,44f,rule)
+        val platform=r.train.arrivalPlatform
+        text(r.station+(if(platform.isNotEmpty())"　"+platform+"番線" else ""),12f,128f,158f,21f,15f,white,true,-1)
+        text(r.etaLabel,191f,128f,157f,21f,15f,white,true,-1)
+        val a=r.train.arrival
+        if(a!=null)pair(a-r.train.delayMinutes,a,12f,149f,157f,29f,21f,"着",!r.train.delayKnown||r.train.estimated)
+        else text("到着未確認",12f,149f,157f,29f,15f,gray)
+        if(r.eta!=null)pair(r.originalEta,r.eta,191f,149f,157f,29f,21f,"着",r.estimated)
+        else text("到着未確認",191f,149f,157f,29f,15f,gray)
+    }
     internal fun ride(r:RideCard,compact:Boolean){
         val c=r.leg
         val t=r.train
         g.clipPath(Path().apply{addRoundRect(RectF(0f,0f,w,h),12f,12f,Path.Direction.CW)})
         box(0f,0f,w,h,black)
+        if(r.switching){connectionBoard(r,compact);return}
         val head=if(compact)48f else 36f
         if(!compact)box(0f,0f,w,head,0xff202d3b.toInt())
         val s=if(compact)26f else 23f
@@ -160,8 +233,8 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             text(cap,12f,top+3f,bound-30f-d,21f,14f,statusInk,true,-1)
             text(dest,bound-12f-d,top+3f,d,21f,13f,gray,true,1)
             val tight=next!=null&&t.arrival!=null&&next.depart-t.arrival<=4
-            val x2=if(a==null)12f else 113f
-            if(a!=null)text((if(t.estimated)"≈ " else "")+hm(a)+"着 →",12f,top+22f,94f,28f,16f,gray,true,-1)
+            val x2=if(a==null)12f else 124f
+            if(a!=null)pair(a-t.delayMinutes,a,12f,top+22f,106f,28f,16f,"着",t.estimated||!t.delayKnown)
             if(next!=null)text(hm(next.depart)+"発",x2,top+22f,bound-x2-12f,28f,19f,
                 if(tight||next.delayed)yellow else white,true,-1)
             else text("接続未確認",x2,top+22f,bound-x2-12f,28f,15f,gray,true,-1)

@@ -356,3 +356,26 @@ body:not(.riding) .miniTrip,.wide :is(#journeyTools,#onTrip,#timeHint){display:n
 .riding .tabPage[open]{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 #preferencesPanel.tabPage[open]{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
 .riding #preferencesPanel.tabPage[open]{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
+
+/* Ongoing guidance follows the actual selection in the foreground service. */
+.tripFocus:not(.wide) :is(#arrivalHero,#journeyTools,.display),.wide #ridePanel{display:none}
+#ridePanel{margin:10px 0;line-height:1.45}
+#ridePanel :is(.rideBoard,.rideCurrent){background:#090e14;color:#fff;border-radius:13px;overflow:hidden;margin:9px 0}
+#ridePanel p{margin:0;padding:6px 14px;font-size:.91rem}
+#ridePanel .rideCap,.rideTime,.rideActions,.rideTools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#ridePanel .rideCap{background:#252d37;padding:10px 14px;font-size:1.12rem}
+.rideBoard p{color:#bec9d6}
+#ridePanel .rideRisk{color:#ffcb72}
+.rideTime{padding:6px 14px 10px;font-size:1.17rem}
+.rideTime .pairDigits{font-size:1.5rem;white-space:nowrap;font-weight:bold;color:white}
+.rideBoard .rideTime .pairDigits{font-size:1.85rem}
+.rideTime .pairDigits.changed time{color:#ffdf54}
+.rideTime .pairDigits small{font-size:.62em;color:#b0bdcc;font-weight:500}
+#ridePanel .rideCurrent{background:#1c2735}
+.rideLater,.rideCurrent .rideTime{border-top:1px solid #394353}
+.rideActions button,.rideTools button,#ridePanel summary{padding:12px 8px;min-height:46px;border-radius:10px;color:var(--action)}
+.rideActions button{flex:1;font-weight:bold;background:var(--page);border:1px solid var(--action)}
+.rideActions button:last-child{background:var(--action);color:var(--page)}
+.rideTools button{font-size:.9rem}
+#ridePanel details{margin-top:10px;color:var(--muted)}
+#onTrip,.miniTrip{padding-right:12%;overflow-wrap:anywhere}

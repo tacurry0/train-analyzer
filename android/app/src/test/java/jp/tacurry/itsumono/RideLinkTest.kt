@@ -1,0 +1,71 @@
+package jp.tacurry.itsumono
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class RideLinkTest{
+    private val now=Instant.parse("2026-12-25T01:45:00Z").toEpochMilli()
+    private val line=Line(JSONObject("{id:'JR-East.Example',name:'テスト線',stops:[[0,'十条'],[1,'板橋'],[2,'池袋'],[3,'新宿']]}"))
+    private val a=Config(line,0,1,to=2)
+    private val b=Config(line,2,1,to=3)
+    private fun train(time:Int,end:Int,lag:Int=0)=Departure(time,time+lag,end+lag,"普通","新宿","",false,true,now+1200000,number=time.toString())
+    private val first=train(642,649,3)
+    private val next=train(655,670,4)
+    private val after=train(662,679)
+    private val link=RideLink(listOf(next,after))
+    private fun resolve(t:Departure,d:Departure=next,buffer:Int=3)=rideLink(b,BoardFeed(listOf(d,after)),t,link,buffer,now,true,null)
+    @Test fun bothDelayed(){
+        val r=resolve(first)
+        assertEquals(7,r.target!!.depart-first.arrival!!)
+        assertNull(r.missed)
+        assertEquals(after,r.advance().target)
+    }
+    @Test fun displayTimes(){
+        val card=RideCard(a,first,true,b,next,TripImpact("新宿",670,674,false),now,false,link)
+        assertTrue(card.body.contains("10:49 → 10:52着"))
+        assertTrue(card.body.contains("11:10 → 11:14着"))
+        assertTrue(card.title.contains("10:55 → 10:59発"))
+        assertEquals("10:49着",train(642,649).arrivalLabel())
+        assertEquals("23:59 → 00:03",clockPair(1439,1443))
+    }
+    @Test fun insufficientAndCancelled(){
+        assertEquals(after,resolve(first,buffer=8).target)
+        assertEquals(next,resolve(first,buffer=8).missed)
+        assertEquals(next,resolve(first,buffer=7).target)
+        assertEquals(after,resolve(first,next.copy(cancelled=true)).target)
+        assertNull(rideLink(b,BoardFeed(emptyList()),first,link,8,now,true,null).target)
+    }
+    @Test fun confirmationRequired(){
+        val later=now+15*MINUTE
+        val s=rideLink(b,BoardFeed(listOf(after),listOf(next)),first,link,3,later,true,null)
+        assertEquals(next,s.confirm)
+        assertEquals(after,s.target)
+        assertNull(rideLink(b,BoardFeed(listOf(after)),first,link,3,later,false,null).confirm)
+    }
+    @Test fun noFalseLive(){
+        val x=rideLink(b,BoardFeed(emptyList(),failed=true),first,link,3,now,true,null)
+        val card=RideCard(a,first,true,b,next,null,now,false,x)
+        assertNull(card.change)
+        assertNull(card.eta)
+        assertEquals("再確認中",card.changeText)
+        assertFalse(next.at(now+45*MINUTE).delayKnown)
+    }
+    @Test fun callsBeforeExit(){
+        val t=first.copy(loc="十条 → 板橋",stopsRemaining=1)
+        assertTrue(alightDue(1,a,t,now))
+        assertTrue(closeToStop(a,t,now))
+        assertFalse(closeToStop(a,t.copy(stopsRemaining=2),now))
+    }
+    @Test fun impactAndDeadline(){
+        val plan=AlertPlan(1,"テスト",listOf(a,b),route=true)
+        val data=listOf(BoardFeed(listOf(first)),BoardFeed(listOf(next,after)))
+        val v=tripImpact(plan,data,first,now,next)!!
+        assertEquals(670,v.scheduled)
+        assertEquals(674,v.actual)
+        assertNull(impactChange(v,"test",JSONObject()))
+        assertNotNull(impactChange(v,"test",JSONObject(),671))
+        assertEquals(679,tripImpact(plan,data,first,now,null){8}!!.actual)
+    }
+}
