@@ -57,7 +57,7 @@ object RailNotice {
             a.setSpan(StyleSpan(Typeface.BOLD),i+8,i+13,flags)
         }
         s.forEachIndexed {i,ch->
-            val color=when(ch){'✓'->0xff13b691.toInt();'◌'->0xff92a2b0.toInt();'◷'->0xffedae12.toInt();else->null}
+            val color=when(ch){'✓'->0xff95a0af.toInt();'◌'->0xff92a2b0.toInt();'◷'->0xffedae12.toInt();else->null}
             if(color!=null)a.setSpan(ForegroundColorSpan(color),i,i+1,flags)
         }
         return a
@@ -67,7 +67,7 @@ object RailNotice {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),FLAGS)
         return Notification.Builder(c,key)
             .setSmallIcon(R.drawable.ic_status_train)
-            .setColor(if(key==RISK)0xffe65447.toInt() else 0xff00a88a.toInt())
+            .setColor(if(key==RISK)0xffe65447.toInt() else 0xff687585.toInt())
             .setContentTitle(styled(title)).setContentText(styled(body.substringBefore('\n')))
             .setStyle(Notification.BigTextStyle().bigText(styled(body)))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open)

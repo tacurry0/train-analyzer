@@ -8,18 +8,18 @@ internal fun List<Config>.filterRoute(main:List<Config>)=takeIf{
         all{it.to!=null}&&map{it.line.id to it.from}!=main.map{it.line.id to it.from}
 }.orEmpty()
 
-data class Morning(val leave:Int=460,val deadline:Int=-1,val count:Int=5,val step:Int=3,
+data class Morning @JvmOverloads constructor(val leave:Int=460,val deadline:Int=-1,val count:Int=5,val step:Int=3,
     val sensitivity:Int=1,val recovery:Boolean=true,val advance:Boolean=true,val urgent:Boolean=true,
-    val normal:Boolean=false,val alt:List<Config> = emptyList()){
+    val normal:Boolean=false,val alt:List<Config> = emptyList(),val initial:Boolean=true,val growth:Boolean=true){
     fun json()=JSONObject().put("leave",leave).put("deadline",deadline).put("count",count)
         .put("step",step).put("sensitivity",sensitivity).put("recovery",recovery)
         .put("advance",advance).put("urgent",urgent).put("normal",normal)
-        .put("alt",JSONArray(alt.map{it.json()}))
+        .put("alt",JSONArray(alt.map{it.json()})).put("initial",initial).put("growth",growth)
     companion object{
         fun read(o:JSONObject?)=if(o==null)Morning() else Morning(o.getInt("leave"),o.getInt("deadline"),
             o.getInt("count"),o.getInt("step"),o.getInt("sensitivity"),o.getBoolean("recovery"),
             o.getBoolean("advance"),o.getBoolean("urgent"),o.getBoolean("normal"),
-            o.getJSONArray("alt").objects().map{it.config()})
+            o.getJSONArray("alt").objects().map{it.config()},o.optBoolean("initial",true),o.optBoolean("growth",true))
     }
 }
 
@@ -163,10 +163,12 @@ internal object MorningCheck {
         if(prev==kind&&(kind=="normal"||kind=="recovery"))return null
         if(prev==kind&&key==state.optString("option")&&kotlin.math.abs(d-state.optInt("d"))<w.step&&
             (kind=="delay"||kotlin.math.abs(s.optInt("arrival")-state.optInt("eta"))<5))return null
+        val announce=kind!="delay"||if(prev=="delay")w.growth&&d>=state.optInt("d")+w.step else w.initial
+        if(kind=="delay"&&prev=="delay"&&d>state.optInt("d")&&!announce)return null
         if(state.has("d"))s.put("previous",state.getInt("d"))
         state.put("kind",kind).put("d",d).put("option",key).put("eta",s.optInt("arrival"))
             .put("affected",severe||impact>=5).put("eventAt",s.optLong("at"))
-        if(kind=="recovery"&&!w.recovery)return null
+        if(!announce||kind=="recovery"&&!w.recovery)return null
         return kind
     }
 }

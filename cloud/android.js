@@ -16,6 +16,7 @@ const client=env=>{
   return {apiKey,appId,senderId,projectId,packageName,enabled:true,morning:1};
  }catch{return null}
 };
+export const androidReady=env=>!!client(env);
 export function androidConfig(req,env){
  const cfg=client(env);
  if(cfg&&cfg.packageName===new URL(req.url).searchParams.get('app'))return json(cfg);

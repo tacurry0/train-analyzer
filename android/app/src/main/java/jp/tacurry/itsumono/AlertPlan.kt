@@ -79,6 +79,7 @@ data class AlertPlan @JvmOverloads constructor(
 
 data class RouteOption @JvmOverloads constructor(val title:String,val legs:List<Config>,val pins:List<String>,val alternate:List<Config> = emptyList())
 object RouteChoices {
+    var favorites:List<String> = emptyList()
     @Volatile var available:List<RouteOption> = emptyList()
     var minimum=3
     var hasCurrent=true
@@ -87,6 +88,7 @@ object RouteChoices {
         if(raw.length>1500000)return
         runCatching {
             val o=JSONObject(raw)
+            favorites=o.optJSONArray("stations")?.strings().orEmpty()
             val lines=o.getJSONObject("lines")
             hasCurrent=o.optBoolean("hasCurrent",true)
             minimum=o.optInt("transfer",3).coerceIn(0,30)

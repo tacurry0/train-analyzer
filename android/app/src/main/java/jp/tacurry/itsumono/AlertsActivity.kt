@@ -16,16 +16,16 @@ import java.time.LocalDate
 class AlertsActivity:BoardActivity(){
     private var current="main"
     private var requested:(()->Unit)?=null
-    private val white=Color.WHITE
-    private val yellow=0xffffd566.toInt()
-    private val grey=0xff172330.toInt()
+    private val white get()=mainText
+    private val yellow get()=if(mainText==Color.WHITE)0xffffd566.toInt() else 0xff924900.toInt()
+    private val grey get()=surface
     private fun LinearLayout.tile():LinearLayout{
         val v=stack().apply{background=panel(grey,14);setPadding(dp(14),dp(13),dp(14),dp(14))}
         addView(v,-1,-2);gap()
         return v
     }
     private fun LinearLayout.caption(s:String){
-        addView(label(s,13,mint,true));gap(6)
+        addView(label(s,13,white,true));gap(6)
     }
     private fun LinearLayout.wide(text:String,primary:Boolean=false,click:()->Unit){
         addView(button(text,primary,click),-1,-2)
@@ -67,9 +67,21 @@ class AlertsActivity:BoardActivity(){
         val widget=intent.getIntExtra("widgetId",0)
         val ride=intent.getIntExtra("rideWidget",0)
         val profile=Profile.decode(intent.getStringExtra("boardProfile"))
+        val currentRoute=RouteChoices.available.firstOrNull()?.takeIf{RouteChoices.hasCurrent}
         when{
-            profile!=null->editor(AlertPlan(0,profile.label,listOf(profile.main)))
-            widget>0->widgetPlan(widget)?.let{editor(it)}?:main()
+            intent.getStringExtra("entry")=="/android-ride"&&currentRoute!=null->{
+                current="starting"
+                page("移動案内").wide("案内を開始",true){track(routePlan(currentRoute),currentRoute.pins)}
+                if(RideService.running)finish() else track(routePlan(currentRoute),currentRoute.pins)
+            }
+            intent.getStringExtra("entry")=="/android-plan"&&currentRoute!=null->{
+                val kind=intent.getStringExtra("kind")
+                if(kind==null)purpose(routePlan(currentRoute))
+                else{requestedKind=AlertKind.valueOf(kind);create(routePlan(currentRoute))}
+            }
+            intent.getBooleanExtra("settings",false)->diagnostics()
+            profile!=null->purpose(AlertPlan(0,profile.label,listOf(profile.main)))
+            widget>0->widgetPlan(widget)?.let{purpose(it)}?:main()
             ride>0->{
                 main()
                 widgetPlan(ride)?.let{track(it)}
@@ -92,7 +104,7 @@ class AlertsActivity:BoardActivity(){
         super.onResume()
         when(current){"main"->main();"diagnostics"->diagnostics()}
     }
-    override fun back(){if(current=="main")finish() else main()}
+    override fun back(){if(current=="main"||(current=="diagnostics"&&intent.getBooleanExtra("settings",false)))finish() else main()}
     @Deprecated("Internal navigation")
     override fun onBackPressed()=back()
 
@@ -105,123 +117,130 @@ class AlertsActivity:BoardActivity(){
     private fun track(p:AlertPlan,pins:List<String> = emptyList())=ask {
         if(!RailNotice.allowed(this,RailNotice.LIVE)){settings(RailNotice.LIVE);return@ask}
         runCatching{RideService.start(this,p,pins)}.onSuccess{
+            if(current=="starting"){finish();return@onSuccess}
             toast("通知欄で案内を開始しました")
             window.decorView.postDelayed({if(!isFinishing&&!isDestroyed&&current=="main")main()},350)
         }.onFailure{toast("追跡を開始できません。通知設定をご確認ください")}
     }
+    private var requestedKind=AlertKind.MORNING
+    private fun purpose(source:AlertPlan?=null){
+        current="purpose"
+        val body=page("新しい通知")
+        if(source!=null){body.addView(label(source.title,18,mainText,true));body.gap(16)}
+        fun choice(kind:AlertKind,name:String,detail:String){
+            val tile=body.tile()
+            tile.addView(label(name+"　›",18,mainText,true));tile.gap(4)
+            tile.addView(label(detail))
+            tile.setOnClickListener{
+                requestedKind=kind
+                if(source!=null)create(source) else sources()
+            }
+        }
+        choice(AlertKind.MORNING,"遅延を知らせる","遅れの拡大や、いつもより早い出発が必要なとき")
+        choice(AlertKind.LEAVE,"出発時間を知らせる","乗りたい電車に合わせて、家を出る時刻に通知")
+        choice(AlertKind.BOARD,"発車案内を受け取る","指定した時刻に、次の電車を表示")
+    }
+    private fun create(p:AlertPlan){
+        editor(if(requestedKind==AlertKind.MORNING)p.copy(type=requestedKind,time=390,duration=80) else p.copy(type=requestedKind))
+    }
     private fun main(){
         current="main"
-        val body=page("通知センター")
-        val now=System.currentTimeMillis()
+        val body=page("通知","bell")
         val all=AlertStore.all(this)
+        val now=System.currentTimeMillis()
+        action("＋","通知を追加"){purpose()}
+        action("◷","通知履歴"){history()}
+        action("⚙","通知設定"){diagnostics()}
         if(!RailNotice.enabled(this)){
-            val msg=body.tile()
-            msg.addView(label("通知を許可してください",17,white,true));msg.gap(6)
-            msg.addView(label("発車案内や遅れをロック画面と通知欄に表示します。",13));msg.gap()
-            msg.wide("通知を許可",true){ask{main()}}
+            body.wide("通知を許可する"){ask{main()}};body.gap()
+        }else if(all.any{it.enabled}){
+            val off=all.any{it.enabled&&!RailNotice.allowed(this,if(it.type==AlertKind.BOARD)RailNotice.BOARD else RailNotice.DELAY)}
+            val missing=all.any{it.enabled&&it.next(now)!=null&&!AlertStore.prefs(this).contains("alarm:"+it.id)}
+            if(off||missing||!AlertTimer.exact(this)){
+                body.wide(when{off->"一部の通知がオフです　›";missing->"未予約の通知があります　›";else->"通知が遅れる場合があります　›"}){diagnostics()}
+                body.gap()
+            }
         }
-        if(RideService.running){
-            val tile=body.tile()
-            tile.caption("●　移動中の案内")
-            tile.wide("追跡を終了"){stopService(Intent(this,RideService::class.java));body.postDelayed({main()},250)}
-        }
-        RouteChoices.available.firstOrNull()?.takeIf{RouteChoices.hasCurrent}?.let{r->
-            val card=body.tile()
-            card.caption("表示中の経路")
-            card.addView(label(r.title,21,white,true))
-            card.addView(label(r.legs.joinToString("  ›  "){it.line.name},13))
-            card.gap()
-            card.pair("今から追跡",{track(routePlan(r),r.pins)},"通知を作成",{editor(routePlan(r))})
-        }
-        body.wide("＋  通知を追加",true){sources()}
-        body.gap(8)
-        body.addView(label("お出かけ前の見守りは、先行列車の遅れと到着への影響を調べます。",13))
-        body.gap(20)
-        body.caption("通知の予定　"+all.size)
         if(all.isEmpty()){
-            body.addView(label("ウィジェットや保存した経路から通知を作れます。駅と方面だけでも設定できます。",14));body.gap(18)
+            body.gap(64)
+            body.addView(ImageView(this).apply{
+                val icon=resources.getIdentifier("tab_bell","drawable",packageName)
+                if(icon!=0)setImageResource(icon)
+                setColorFilter(muted)
+            },-1,dp(56))
+            body.gap(16)
+            val center=row().apply{gravity=Gravity.CENTER}
+            center.addView(button("＋  通知を追加",true){purpose()},dp(192),-2)
+            body.addView(center)
         }
         for(original in all){
             val p=AlertStore.resolve(this,original,now)
-            val card=body.tile()
+            val tile=body.tile()
+            val paused=p.pauseThrough>=dayKey(now)
             val header=row()
-            val on=Switch(this).apply{
+            val top=stack()
+            top.addView(label(p.title,18,mainText,true))
+            val route=p.first.station+" → "+p.legs.last().destination()
+            if(route!=p.title)top.addView(label(route,14))
+            header.fill(top)
+            header.addView(Switch(this).apply{
                 isChecked=p.enabled
                 contentDescription=p.title+"の通知"
                 setOnClickListener{
-                    val updated=original.copy(enabled=isChecked,pauseThrough=0)
-                    AlertStore.put(this@AlertsActivity,updated)
-                    if(isChecked)ask{main()}
+                    val next=original.copy(enabled=isChecked,pauseThrough=0)
+                    AlertStore.put(this@AlertsActivity,next)
+                    if(next.enabled)ask{main()}
                     main()
                 }
+            })
+            tile.addView(header);tile.gap(6)
+            val range=when(p.type){
+                AlertKind.MORNING,AlertKind.WATCH->hm(p.time)+" – "+hm((p.time+p.duration)%1440)
+                AlertKind.LEAVE->hm(p.time)+" 発の便"
+                else->hm(p.time)
             }
-            val top=stack()
-            top.addView(label(p.title,18,white,true))
-            top.addView(label(p.type.label+"　"+p.dayLabel,13,muted))
-            header.fill(top);header.addView(on)
-            card.addView(header);card.gap(6)
-            val at=p.next(now)
-            val paused=p.pauseThrough>=dayKey(now)
-            val timeLabel=if(p.type==AlertKind.LEAVE)" 発の便" else ""
-            val timing=row()
-            timing.addView(label(hm(p.time),30,if(p.enabled&&!paused)mint else muted,true))
-            timing.fill(label(timeLabel+"　"+when{
-                !p.enabled->"オフ"
-                paused->"休止中"
-                p.inWindow(now)?.let{AlertStore.state(this,p,it).optBoolean("departed")}==true->"本日終了"
-                p.inWindow(now)!=null->"監視中"
-                at!=null->"次回  "+timestamp(at)
-                else->""
-            },12,if(paused)yellow else muted))
-            card.addView(timing)
-            if(p.type==AlertKind.MORNING){
-                card.addView(label("〜 "+hm(p.time+p.duration)+"　いつもの出発 "+hm(p.morning.leave)+
-                    (if(p.morning.deadline>=0)"　希望 "+hm(p.morning.deadline)+"着" else ""),14,white,true))
-                p.inWindow(now)?.let{
-                    val s=AlertStore.state(this,p,it)
-                    if(s.has("status"))card.addView(label(s.getString("status")+"　"+clock(maxOf(s.optLong("checked"),s.optLong("eventAt")))+" 時点",13,mint))
-                }
+            tile.addView(label(range,26,if(p.enabled&&!paused)mainText else muted,true))
+            tile.addView(label((if(p.type==AlertKind.MORNING)"遅延" else p.type.label)+"　"+p.dayLabel+if(p.skip)"（祝日を除く）" else ""))
+            tile.addView(label(p.legs.joinToString(" › "){it.line.name},13))
+            if(paused)tile.addView(label(LocalDate.ofEpochDay(p.pauseThrough).toString()+" まで休止",13,yellow))
+            p.inWindow(now)?.let{
+                val s=AlertStore.state(this,p,it)
+                if(s.has("status"))tile.addView(label(s.getString("status"),13,accent))
             }
-            card.addView(label(if(p.route)p.legs.joinToString(" ・ "){it.line.code+" "+it.destination()+"まで"} else p.first.boardTitle()+"\n"+p.first.line.direction(p.first.from,p.first.dir),13))
-            card.gap()
-            val buttons=row()
-            buttons.fill(button("編集"){editor(original)})
-            buttons.gap(6);buttons.fill(button("追跡"){track(p)})
-            buttons.gap(6);buttons.fill(button("その他"){actions(original)})
-            card.addView(buttons)
+            tile.setOnClickListener{editor(original)}
+            tile.setOnLongClickListener{actions(original);true}
+            header.addView(button("⋮"){actions(original)}.apply{
+                contentDescription="その他";background=null;textSize=23f
+            },dp(40),dp(46))
         }
-        body.pair("通知履歴",{history()},"テスト・設定",{diagnostics()})
-        body.gap()
-        body.addView(label("時刻は日本時間です。通知の音と振動は「テスト・設定」から種類別に変更できます。",12))
     }
     private fun sources(){
         current="sources"
-        val body=page("通知を追加")
-        body.wide("駅・路線・方面から作成",true){
-            startActivityForResult(Intent(this,WidgetActivity::class.java).setAction(Intent.ACTION_PICK),81)
-        }
-        body.gap(18)
-        val ws=Boards.ids(this).toList().mapNotNull{widgetPlan(it)}
-        if(ws.isNotEmpty()){
-            body.caption("ウィジェット")
-            for(p in ws){body.wide(p.title+"　"+p.first.line.name+"\n"+p.first.line.direction(p.first.from,p.first.dir)){editor(p)};body.gap(8)}
-        }
+        val body=page("通知する駅・経路")
+        fun item(title:String,click:()->Unit){body.wide(title,click=click);body.gap(8)}
         val routes=RouteChoices.available
-        if(routes.isNotEmpty()){
-            body.gap()
-            body.caption(if(RouteChoices.hasCurrent)"表示中の経路" else "保存した経路")
-            for((i,r) in routes.withIndex()){
-                if(i==1&&RouteChoices.hasCurrent){body.gap();body.caption("保存した経路")}
-                body.wide(r.title+"\n"+r.legs.joinToString(" › "){it.line.name}){editor(routePlan(r))}
-                body.gap(8)
-            }
-        }else{body.addView(label("発車案内で経路を表示し、右上のベルから開くと経路を選べます。",13))}
+        if(RouteChoices.hasCurrent)routes.firstOrNull()?.let{r->body.caption("表示中の経路");item(r.title){create(routePlan(r))}}
+        val saved=routes.drop(if(RouteChoices.hasCurrent)1 else 0)
+        if(saved.isNotEmpty()||RouteChoices.favorites.isNotEmpty())body.caption("お気に入り")
+        for(r in saved)item(r.title+"\n"+r.legs.joinToString(" › "){it.line.code}){create(routePlan(r))}
+        fun choose(station:String=""){
+            startActivityForResult(Intent(this,WidgetActivity::class.java).setAction(Intent.ACTION_PICK).putExtra("station",station),81)
+        }
+        for(s in RouteChoices.favorites)item(s+"駅　›"){choose(s)}
+        body.gap()
+        item("駅・路線・方面を指定"){choose()}
+        item("経路を検索"){
+            setResult(RESULT_OK,Intent().putExtra("tab","search").putExtra("kind",requestedKind.name));finish()
+        }
+        val ws=Boards.ids(this).toList().mapNotNull{widgetPlan(it)}
+        if(ws.isNotEmpty())body.caption("ウィジェット")
+        for(w in ws)item(w.first.boardTitle()+"　"+w.first.line.direction(w.first.from,w.first.dir)){create(w)}
     }
     @Deprecated("Widget station picker")
     override fun onActivityResult(request:Int,result:Int,data:Intent?){
         super.onActivityResult(request,result,data)
         if(request==81&&result==RESULT_OK){
-            Profile.decode(data?.getStringExtra("selection"))?.let{editor(AlertPlan(0,it.main.station+"駅",listOf(it.main)))}
+            Profile.decode(data?.getStringExtra("selection"))?.let{create(AlertPlan(0,it.main.station+"駅",listOf(it.main)))}
         }
     }
     private fun actions(p:AlertPlan){
@@ -238,22 +257,24 @@ class AlertsActivity:BoardActivity(){
                     },d.year,d.monthValue-1,d.dayOfMonth)
                     dialog.datePicker.minDate=System.currentTimeMillis()-1000;dialog.show()
                 }
-                3->editor(p.copy(id=0,label=p.title+" コピー",pauseThrough=0),true)
+                3->editor(p.copy(id=0,label=p.title+" コピー",pauseThrough=0))
                 4->AlertDialog.Builder(this).setTitle("この通知を削除しますか？").setMessage(p.title)
                     .setNegativeButton("キャンセル",null).setPositiveButton("削除"){_,_->AlertStore.remove(this,p.id);main()}.show()
             }
         }.show()
     }
-    private fun editor(input:AlertPlan,duplicate:Boolean=false){
-        val p=if(input.id==0&&input.type==AlertKind.BOARD&&!duplicate)
-            input.copy(type=AlertKind.MORNING,time=390,duration=80) else input
+    private fun editor(input:AlertPlan){
+        val p=input
         current="edit"
         val body=page(if(p.id==0)"新しい通知" else "通知の編集")
-        val top=body.tile()
-        top.caption(if(p.widget!=0)"ウィジェットと連携" else if(p.route)"経路" else "発車標")
-        for(c in p.legs)top.addView(label(c.line.code+"　"+c.legTitle(),16,white,true))
+        val schedule=body.tile()
+        schedule.caption(if(p.widget!=0)"通知名・ウィジェット連携" else "通知名")
         val name=EditText(this).apply{setSingleLine();hint="通知名";setText(p.label)}
-        top.addView(name)
+        schedule.addView(name)
+        val routeName=p.first.station+" → "+p.legs.last().destination()
+        val lineNames=p.legs.joinToString(" › "){it.line.name}
+        schedule.addView(label(if(p.label==routeName)lineNames else routeName+"　"+lineNames,13))
+        schedule.gap()
         fun LinearLayout.select(label:String,choices:List<String>,index:Int):Spinner{
             caption(label)
             val selector=Spinner(this@AlertsActivity).apply{
@@ -267,15 +288,18 @@ class AlertsActivity:BoardActivity(){
             val cb=CheckBox(this@AlertsActivity).apply{text=s;isChecked=checked;textSize=14f}
             addView(cb);return cb
         }
-        val schedule=body.tile()
         val type=schedule.select("通知の種類",AlertKind.values().map{it.label},p.type.ordinal)
-        val timeTitle=label("",13,mint,true)
-        schedule.addView(timeTitle);schedule.gap(6)
+        val timeTitle=label("",13,white,true)
+        val period=row()
+        val startBox=stack()
+        period.fill(startBox)
+        startBox.addView(timeTitle);startBox.gap(6)
         var time=p.time
         val timeBtn=button(hm(time)){}
-        timeBtn.textSize=28f
+        timeBtn.textSize=21f
         timeBtn.setOnClickListener{TimePickerDialog(this,{_,h,m->time=60*h+m;timeBtn.text=hm(time)},time/60,time%60,true).show()}
-        schedule.addView(timeBtn,-1,-2)
+        startBox.addView(timeBtn,-1,-2)
+        schedule.addView(period)
         schedule.gap()
         val days=p.days.toMutableSet()
         val week=row()
@@ -285,8 +309,8 @@ class AlertsActivity:BoardActivity(){
             b.setPadding(0,0,0,0)
             fun display(){
                 val checked=day in days
-                b.background=panel(if(checked)mint else 0xff263645.toInt(),7)
-                b.setTextColor(if(checked)ink else muted);b.isSelected=checked
+                b.background=panel(if(checked)accent else secondary,7)
+                b.setTextColor(if(checked)onAccent else muted);b.isSelected=checked
             }
             b.setOnClickListener{if(!days.add(day))days.remove(day);display()}
             display();if(i>0)week.gap(4);week.fill(b)
@@ -295,7 +319,6 @@ class AlertsActivity:BoardActivity(){
         val skip=schedule.check("祝日は除外する",p.skip)
         val watch=body.tile()
         val w=p.morning
-        watch.caption("お出かけ前の見守り")
         fun clockButton(value:Int):Button{
             val btn=button(hm(value)){}
             btn.tag=value
@@ -308,13 +331,16 @@ class AlertsActivity:BoardActivity(){
         }
         val until=clockButton((p.time+p.duration)%1440)
         val usual=clockButton(w.leave)
-        val span=row()
-        val column=stack();val right=stack()
-        column.caption("監視終了");right.caption("いつもの出発")
-        column.addView(until,-1,-2);right.addView(usual,-1,-2)
-        span.fill(column);span.gap(8);span.fill(right);watch.addView(span)
+        val endBox=stack()
+        endBox.caption("終了")
+        endBox.addView(until,-1,-2)
+        period.gap(8);period.fill(endBox)
+        val homeRow=row()
+        homeRow.fill(label("家を出る時刻",15,white,true))
+        homeRow.addView(usual,dp(116),-2)
+        watch.addView(homeRow)
         val hasTarget=p.first.to!=null
-        val want=watch.check("到着希望時刻を設定",w.deadline>=0)
+        val want=watch.check("到着希望時刻",w.deadline>=0)
         val deadline=clockButton(if(w.deadline>=0)w.deadline else (w.leave+60)%1440)
         watch.addView(deadline,-1,-2)
         want.visibility=if(hasTarget)View.VISIBLE else View.GONE
@@ -323,6 +349,9 @@ class AlertsActivity:BoardActivity(){
         if(w.alt.isNotEmpty())watch.addView(label("比較する別経路　"+w.alt.joinToString(" → "){it.line.name},13))
         watch.gap()
         val sense=watch.select("通知の感度",listOf("少しの遅れでも","標準","影響が大きいときだけ"),w.sensitivity)
+        watch.caption("通知する内容")
+        val initial=watch.check("遅れが発生したとき",w.initial)
+        val growth=watch.check("遅れが拡大したとき",w.growth)
         val more=stack()
         val expand=button("詳細設定　⌄"){}
         more.visibility=View.GONE
@@ -336,10 +365,10 @@ class AlertsActivity:BoardActivity(){
         val trigger=more.select("遅れ始め",thresholds.map{it.toString()+"分以上"},thresholds.indexOf(p.threshold))
         val step=more.select("遅れの変化",thresholds.map{it.toString()+"分以上"},thresholds.indexOf(w.step))
         val sample=more.select("先行列車の分析",listOf("直近3本","直近5本","直近7本"),listOf(3,5,7).indexOf(w.count))
-        val recover=more.check("回復したときも知らせる",w.recovery)
-        val advance=more.check("早めの出発を提案",w.advance)
-        val urgent=more.check("到着希望時刻を過ぎるときに警告",w.urgent)
-        val normal=more.check("平常時も一度だけ知らせる",w.normal)
+        val recover=watch.check("回復したときも知らせる",w.recovery)
+        val advance=watch.check("早めの出発を提案",w.advance)
+        val urgent=watch.check("到着希望時刻を過ぎるときに警告",w.urgent)
+        val normal=watch.check("平常時も一度だけ知らせる",w.normal)
         if(!hasTarget){advance.visibility=View.GONE;urgent.visibility=View.GONE}
         var currentSense=w.sensitivity
         sense.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
@@ -350,15 +379,15 @@ class AlertsActivity:BoardActivity(){
             }
             override fun onNothingSelected(a:AdapterView<*>?)=Unit
         }
-        watch.gap(6)
-        watch.addView(label(if(hasTarget)"乗れる便を比較して出発目安をお知らせします。先行便を使った試算は見込みと区別します。" else "先行列車の遅れを見守ります。出発の前倒し提案は経路から設定できます。",13))
         val condition=body.tile()
         val walk=EditText(this).apply{
             inputType=InputType.TYPE_CLASS_NUMBER
             setText(p.first.walk.toString());setSelectAllOnFocus(true)
         }
-        condition.caption("駅までの時間（分）")
-        condition.addView(walk)
+        schedule.addView(row().apply{
+            fill(label("駅までの時間（分）",14,white))
+            addView(walk,dp(72),dp(48))
+        })
         val leave=stack()
         val margins=listOf(0,1,2,3,5,10)
         val margin=leave.select("駅での余裕",margins.map{it.toString()+"分"},margins.indexOf(p.margin))
@@ -375,20 +404,37 @@ class AlertsActivity:BoardActivity(){
         val buffers=(listOf(0,3,5,10)+p.transfer).distinct().sorted()
         val transfer=if(p.legs.size>1)condition.select("最低乗り換え時間",buffers.map{it.toString()+"分"},buffers.indexOf(p.transfer)) else null
         val modes=listOf(0,1,2,5)
-        val alarm=if(p.first.to!=null)condition.select("乗車中の降車・乗り換えアラーム",listOf("オフ","1駅前","2駅前","到着見込みの5分前"),modes.indexOf(p.alight)) else null
-        val vib=if(alarm!=null)condition.check("降車アラームは振動のみ",p.vibrationOnly) else null
-        if(alarm!=null)condition.addView(label("列車位置を確認できない場合は到着見込みを使います。停車駅の情報がない場合、途中の通過駅も数えます。",12))
-        else condition.addView(label("降車アラームを使うには降車駅のある経路を選択してください。",12))
+        val onboard=stack().apply{visibility=View.GONE}
+        val alarm=if(hasTarget){
+            val modesText=listOf("オフ","1駅前","2駅前","到着見込みの5分前")
+            val toggle=button("降車・乗り換えアラーム　⌄"){}
+            toggle.setOnClickListener{
+                val opening=onboard.visibility!=View.VISIBLE
+                onboard.visibility=if(opening)View.VISIBLE else View.GONE
+                toggle.text=if(opening)"降車・乗り換えアラーム　⌃" else "降車・乗り換えアラーム　⌄"
+            }
+            condition.addView(toggle,-1,-2)
+            condition.addView(onboard)
+            onboard.select("知らせるタイミング",modesText,modes.indexOf(p.alight))
+        } else null
+        val vib=if(alarm!=null)onboard.check("振動のみ",p.vibrationOnly) else null
+        if(alarm!=null)onboard.addView(label("位置不明のときは到着見込みを使います。停車駅が不明な場合は通過駅も数えます。",12))
         fun update(){
             val mode=AlertKind.values()[type.selectedItemPosition.coerceAtLeast(0)]
+            endBox.visibility=if(mode==AlertKind.MORNING)View.VISIBLE else View.GONE
+            condition.visibility=if(mode==AlertKind.MORNING&&!hasTarget&&transfer==null)View.GONE else View.VISIBLE
             watch.visibility=if(mode==AlertKind.MORNING)View.VISIBLE else View.GONE
             regular.visibility=if(mode==AlertKind.MORNING)View.GONE else View.VISIBLE
+            for(i in 0 until regular.childCount){
+                val visible=i>=4||mode==AlertKind.BOARD
+                regular.getChildAt(i).visibility=if(visible)View.VISIBLE else View.GONE
+            }
             leave.visibility=if(mode==AlertKind.LEAVE)View.VISIBLE else View.GONE
             timeTitle.text=when(mode){
-                AlertKind.MORNING->"監視を開始する時刻"
-                AlertKind.BOARD->"発車案内を受け取る時刻"
-                AlertKind.WATCH->"監視を開始する時刻"
-                AlertKind.LEAVE->"乗りたい列車の発車時刻（以降の最初の便）"
+                AlertKind.MORNING->"見守り開始"
+                AlertKind.BOARD->"通知時刻"
+                AlertKind.WATCH->"見守り開始"
+                AlertKind.LEAVE->"この時刻以降の最初の便"
             }
         }
         type.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
@@ -396,7 +442,25 @@ class AlertsActivity:BoardActivity(){
             override fun onNothingSelected(a:AdapterView<*>?)=Unit
         }
         update()
-        body.wide("保存して通知を有効にする",true){
+        action("表示例","通知プレビュー"){
+            val mode=AlertKind.values()[type.selectedItemPosition]
+            val minutes=walk.text.toString().toIntOrNull()?:0
+            val image=ImageView(this)
+            val morning=mode==AlertKind.MORNING
+            val height=if(morning)172 else 124
+            val bmp=android.graphics.Bitmap.createBitmap(1080,height*3,android.graphics.Bitmap.Config.ARGB_8888)
+            val lag=thresholds[trigger.selectedItemPosition]
+            val row=Departure(time,time,null,"普通",p.first.destination(),"",false)
+            val painter=BoardPainter(bmp,p.first,Result(listOf(row),emptyList()),360f,height.toFloat(),false,100,false)
+            if(morning){
+                val sample=org.json.JSONObject().put("series",org.json.JSONArray(listOf(0,1,lag,lag+3)))
+                    .put("lag",lag+3).put("previous",lag)
+                painter.morning(MorningReport(p,sample,"delay"),false)
+            }else painter.notification(false,if(mode==AlertKind.LEAVE)hm(time-minutes-margins[margin.selectedItemPosition]+1440)+" に出発" else hm(time)+" の発車案内")
+            image.setImageBitmap(bmp);image.adjustViewBounds=true
+            AlertDialog.Builder(this).setTitle("通知の表示例").setView(image).setPositiveButton("閉じる",null).show()
+        }
+        body.wide("保存",true){
             val minutes=walk.text.toString().toIntOrNull()?.takeIf{it in 0..60}?:return@wide toast("駅までの時間は0〜60分です")
             if(days.isEmpty())return@wide toast("曜日を選択してください")
             val c=p.first.copy(walk=minutes,ready=0,limit=counts[count.selectedItemPosition])
@@ -408,17 +472,18 @@ class AlertsActivity:BoardActivity(){
             if(early&&((time-180+1440)%1440)+length>1440)return@wide toast("午前3時の営業日切り替えをまたがないように設定してください")
             if(early&&by>=0&&(by-home+1440)%1440 !in 1..720)return@wide toast("出発後12時間以内の到着希望時刻を指定してください")
             val morning=Morning(home,by,listOf(3,5,7)[sample.selectedItemPosition],thresholds[step.selectedItemPosition],
-                sense.selectedItemPosition,recover.isChecked,advance.isChecked,urgent.isChecked,normal.isChecked,w.alt)
+                sense.selectedItemPosition,recover.isChecked,advance.isChecked,urgent.isChecked,normal.isChecked,w.alt,initial.isChecked,growth.isChecked)
             val result=p.copy(id=if(p.id==0)AlertStore.newId(this) else p.id,label=name.text.toString().trim().take(40),
-                enabled=true,pauseThrough=0,legs=listOf(c)+p.legs.drop(1),time=time,days=days.toSet(),skip=skip.isChecked,
+                enabled=p.id==0||p.enabled,pauseThrough=if(p.id==0)0 else p.pauseThrough,legs=listOf(c)+p.legs.drop(1),time=time,days=days.toSet(),skip=skip.isChecked,
                 type=AlertKind.values()[type.selectedItemPosition],duration=if(early)length else durations[duration.selectedItemPosition],morning=morning,
                 threshold=thresholds[if(early)trigger.selectedItemPosition else delay.selectedItemPosition],margin=margins[margin.selectedItemPosition],
                 allowDelay=allow.isChecked,transfer=if(transfer!=null)buffers[transfer.selectedItemPosition] else p.transfer,
                 alight=if(alarm!=null)modes[alarm.selectedItemPosition] else 0,vibrationOnly=vib?.isChecked?:true)
             AlertStore.put(this,result)
             main()
-            ask{AlertTimer.reschedule(this);toast("通知を保存しました")}
+            if(result.enabled)ask{AlertTimer.reschedule(this);toast("通知を保存しました")} else toast("保存しました")
         }
+        body.dockLast()
     }
     private fun history(){
         current="history"
@@ -438,7 +503,7 @@ class AlertsActivity:BoardActivity(){
     }
     private fun diagnostics(){
         current="diagnostics"
-        val body=page("テスト・設定")
+        val body=page("通知設定")
         val status=body.tile()
         val ok=RailNotice.enabled(this)
         status.caption("端末の設定")
@@ -456,7 +521,7 @@ class AlertsActivity:BoardActivity(){
         status.gap(8)
         status.wide("見守り通知の表示例"){ask{if(!RailNotice.previewMorning(this))settings(RailNotice.TEST)}}
         status.gap(8)
-        status.wide("Android の通知設定"){settings()}
+        status.wide("音・振動を変更（Android）"){settings()}
         if(!exact&&Build.VERSION.SDK_INT>=31){
             status.gap(8);status.wide("アラームの許可設定"){
                 runCatching{startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:$packageName")))}.onFailure{toast("端末の設定でアラームを許可してください")}
@@ -466,7 +531,7 @@ class AlertsActivity:BoardActivity(){
         display.caption("移動中の通知")
         val native=db.getBoolean("nativeRide",false)
         display.addView(label(if(native)"Android 標準" else "駅の発車標",17,white,true))
-        display.addView(label("発車標では接近図と乗り継ぎを表示します。ライブ アップデートを使う場合は Android 標準を選んでください。",13))
+        display.addView(label("ライブ アップデートを使う場合は Android 標準を選びます。",13))
         display.gap(8)
         display.wide(if(native)"発車標に切り替える" else "Android 標準に切り替える"){
             db.edit().putBoolean("nativeRide",!native).apply()
@@ -476,7 +541,7 @@ class AlertsActivity:BoardActivity(){
         remote.caption("配信方法")
         remote.addView(label(CloudAlerts.status(this),15,white,true))
         remote.addView(label("最終プッシュ受信　"+if(receipt>0)timestamp(receipt) else "未受信",13))
-        remote.addView(label("端末の予約通知はサーバー配信がオフでも動作します。通信や省電力設定により通知が遅れる場合があります。",12))
+        remote.addView(label("サーバー配信がオフでも端末の予約は有効です。",12))
         remote.gap()
         val cloud=db.getBoolean("cloud",false)
         remote.wide(if(cloud)"サーバー配信をオフにする" else "サーバー配信を設定"){

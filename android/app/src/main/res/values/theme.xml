@@ -1,15 +1,22 @@
 <resources>
-    <color name="navy">#101620</color>
-    <color name="mint">#5EE5C0</color>
+    <color name="navy">#121316</color>
+    <color name="accent">#89BAFF</color>
     <color name="logo_background">#04121F</color>
     <style name="TrainTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@color/navy</item>
         <item name="android:navigationBarColor">@color/navy</item>
         <item name="android:windowBackground">@color/navy</item>
-        <item name="android:colorAccent">@color/mint</item>
+        <item name="android:colorAccent">@color/accent</item>
         <item name="android:colorBackground">@color/navy</item>
         <item name="android:textColorPrimary">#F6F8FB</item>
-        <item name="android:textColorSecondary">#B6C6D5</item>
+        <item name="android:textColorSecondary">#C1C2C7</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TrainLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#145BBD</item>
+        <item name="android:windowBackground">#F3F5F8</item>
+        <item name="android:statusBarColor">#F3F5F8</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
     </style>
 </resources>

@@ -15,7 +15,7 @@ async function upstream(env,type,operator,params={},ttl=3600000){
  const cached=railMemo.get(key);
  if(cached?.until>Date.now())return cached.data;
  if(basic)url.searchParams.set('acl:consumerKey',basic); if(jr)url.searchParams.set('acl:consumerKey',env.ODPT_CHALLENGE_KEY);
- const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(17000)});
+ const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(6500)});
  if(!res.ok)throw Error('fetch');
  const records=await res.json();
  if(!Array.isArray(records))throw Error('format');
@@ -212,8 +212,8 @@ export async function stationBoard(req,env){
  if(!allowedLine(line)||!/^\d{1,3}$/.test(q.get('from'))||![1,-1].includes(dir))return railJson({error:'station'},400);
  try{
   const b=await boardFor(env,line,from,null,dir);
-  const {ts,scheduled,unavailable,rows,inTransit,count,message}=b;
-  return railJson({ts,scheduled,unavailable,rows,inTransit,count,message});
+  const {ts,scheduled,unavailable,rows,inTransit,count,message,station,statusFailed}=b;
+  return railJson({ts,scheduled,unavailable,rows,inTransit,count,message,station,statusFailed});
  }catch(e){return railJson({error:'station'},e.status||502)}
 }
 export async function trainStops(req,env){
@@ -229,8 +229,9 @@ export async function trainStops(req,env){
   const hits=runs.filter(r=>r.number===num&&r.stops.some(s=>s[0]===a&&s[1]===time));
   if(hits.length!==1)return railJson({stops:[]});
   const names=new Map(all.flatMap(l=>l.stops)),run=hits[0];
-  const stops=run.stops.slice(run.stops.findIndex(s=>s[0]===a&&s[1]===time))
+  const boarding=run.stops.findIndex(s=>s[0]===a&&s[1]===time);
+  const stops=run.stops.slice(q.get("full")==="1"?0:boarding)
    .filter(([,d,a])=>a>=0||d>=0).map(([code,dep,arr,platform])=>({name:names.get(code)||connectingDestinations[code]||code,dep,arr,platform}));
-  return railJson({stops});
+  return railJson({stops,boarding:q.get('full')==='1'?stops.findIndex(s=>s.name===names.get(a)&&s.dep===time):0});
  }catch{return railJson({error:'details'},502)}
 }

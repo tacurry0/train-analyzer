@@ -15,6 +15,7 @@ export function validMorning(p){
  return w&&int(w.leave,0,1439)&&int(w.deadline,-1,1439)&&[3,5,7].includes(w.count)&&
   [1,3,5,10].includes(w.step)&&int(w.transfer,0,30)&&int(w.sensitivity,0,2)&&
   ['recovery','advance','urgent','normal'].every(k=>typeof w[k]==='boolean')&&
+  ['initial','growth'].every(k=>w[k]===undefined||typeof w[k]==='boolean')&&
   route(w.onward)&&w.onward.length<6&&route(w.alt)&&
   (p.to!=null||(!w.onward.length&&!w.alt.length&&w.deadline===-1))&&
   (w.leave-p.start+1440)%1440<p.duration;
@@ -169,5 +170,7 @@ export function decide(p,s,last={}){
  const key=s.option?.early&&!w.advance?'':s.option?.pins?.[0]||'';
  if(last.kind===kind&&last.key===key&&Math.abs(d-last.d)<w.step&&
      (kind==="delay"||Math.abs((s.arrival||0)-(last.eta||0))<5))return null;
- return {kind,key,d,eta:s.arrival||0,affected:!!(risk||impact>=5),notify:true};
+ const notify=kind!=='delay'||(last.kind==='delay'?w.growth!==false&&d>=last.d+w.step:w.initial!==false);
+ if(kind==='delay'&&last.kind==='delay'&&d>last.d&&!notify)return null;
+ return {kind,key,d,eta:s.arrival||0,affected:!!(risk||impact>=5),notify};
 }

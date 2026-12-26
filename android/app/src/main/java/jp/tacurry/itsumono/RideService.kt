@@ -9,6 +9,8 @@ import java.util.concurrent.Executors
 /** A single, explicit trip. Its polling stops when the user ends the trip or the time limit expires. */
 class RideService:Service(){
     companion object{
+        @Volatile var snapshot:JSONObject?=null
+            private set
         @Volatile var running=false
             private set
         @Volatile var activePlan:Int?=null
@@ -85,6 +87,7 @@ class RideService:Service(){
             activePlan=p.id.takeIf{it>0}
             activePlan?.let{p.inWindow(now)?.let{begin->state=AlertStore.state(this,p,begin)}}
             running=true
+            snapshot=JSONObject().put("title",resolved.title).put("short","発車時刻を確認中…")
             val title=resolved.first.boardTitle()
             startForeground(RailNotice.LIVE_ID,RailNotice.live(this,title,"発車時刻を確認中…",false,false,""))
             if(p.id>0)RailNotice.manager(this).cancel(p.id*10)
@@ -96,6 +99,10 @@ class RideService:Service(){
         if(p==null){end();return START_NOT_STICKY}
         when(intent.action){
             "end"->end()
+            "alarm"->{
+                plan=p.copy(alight=intent.getIntExtra("mode",1).takeIf{it in listOf(0,1,2,5)}?:1)
+                show(now)
+            }
             "next"->{
                 if(!aboard){
                     val next=options.dropWhile{it.key!=selected?.key}.drop(1).firstOrNull()
@@ -240,17 +247,24 @@ class RideService:Service(){
         }
     }
     private fun update(title:String,body:String,chip:String="",progress:Int?=null,card:RideCard?=null){
+        val p=plan
+        val c=card
+        val line=c?.let{it.station+" "+(it.time?.let{m->hm(m)}?:"")+it.suffix+"　"+it.status}?:body.lineSequence().first()
+        val eta=c?.eta?.let{"　"+(if(c.estimated)"≈ " else "")+hm(it)+"着"}.orEmpty()
+        snapshot=JSONObject().put("title",(p?.title?:title)+eta).put("short",line)
+            .put("details",title+"\n"+body).put("aboard",aboard).put("transfer",connecting!=null)
+            .put("alarm",p?.alight?:0).put("target",p?.legs?.getOrNull(index)?.to!=null)
         val n=RailNotice.live(this,title,body,aboard,connecting!=null,chip,progress,card)
         RailNotice.manager(this).notify(RailNotice.LIVE_ID,n)
     }
     private fun end(){
         generation++;ui.removeCallbacksAndMessages(null)
-        plan=null;running=false;activePlan=null
+        plan=null;running=false;snapshot=null;activePlan=null
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
     }
     override fun onTimeout(startId:Int,fgsType:Int)=end()
     override fun onDestroy(){
-        running=false;activePlan=null;generation++;ui.removeCallbacksAndMessages(null)
+        running=false;snapshot=null;activePlan=null;generation++;ui.removeCallbacksAndMessages(null)
         io.shutdownNow();super.onDestroy()
     }
 }

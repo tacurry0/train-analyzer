@@ -19,13 +19,13 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
     private val white=0xfff5f8fc.toInt()
     private val gray=0xffadbdcd.toInt()
     private val yellow=0xffffde50.toInt()
-    private val mint=0xff5ee5c0.toInt()
+    private val statusInk=0xffd3d7df.toInt()
     private val black=0xff070c12.toInt()
     private val red=0xffff6872.toInt()
     private val rule=0xff3a4958.toInt()
-    private val color=runCatching { Color.parseColor(config!!.line.obj.getString("color")) }.getOrDefault(mint)
+    private val color=runCatching { Color.parseColor(config!!.line.obj.getString("color")) }.getOrDefault(statusInk)
     private val accent=when(config?.line?.code){
-        "JA"->0xff39ddbb.toInt()
+        "JA"->0xfff5f8fc.toInt()
         "JC"->0xffff994d.toInt()
         "JY"->0xffb6eb58.toInt()
         else->Color.rgb(89+Color.red(color)*166/255,89+Color.green(color)*166/255,89+Color.blue(color)*166/255)
@@ -69,7 +69,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             g.drawLine(x,y-.5f*r,x,y,paint)
             g.drawLine(x,y,x+.4f*r,y+.2f*r,paint)
         }else if(t.onTime){
-            paint.color=mint;paint.style=Paint.Style.FILL
+            paint.color=statusInk;paint.style=Paint.Style.FILL
             g.drawCircle(x,y,r,paint)
             stroke(black,r*.26f)
             g.drawLine(x-.47f*r,y,x-.13f*r,y+.35f*r,paint)
@@ -118,7 +118,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val span=min(135f,heading.length*17f)
             text(heading,42f,0f,span,head,16.5f,white,true,-1)
             text(if(r.aboard)t.destination() else c.line.name,54f+span,0f,192f-span,head,14f,gray,true,-1)
-            text(r.status,252f,0f,95f,head,17f,if(r.offline||t.delayed)yellow else mint,true,1)
+            text(r.status,252f,0f,95f,head,17f,if(r.offline||t.delayed)yellow else statusInk,true,1)
         }
         val y=if(compact)0f else head
         val row=48f
@@ -138,8 +138,8 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             }
             text(hm(time),x,y,width,row,if(compact)26f else 29f,if(t.delayed)yellow else white)
             text(r.suffix,x+width+4f,y+4f,15f,row,15f,gray)
-        }else text("乗車中",x-24f,y,width+34f,row,18f,mint)
-        text(r.action,right,y,w-right-12f,row,if(compact)17f else 21f,if(r.aboard)mint else white,true,1)
+        }else text("乗車中",x-24f,y,width+34f,row,18f,statusInk)
+        text(r.action,right,y,w-right-12f,row,if(compact)17f else 21f,if(r.aboard)statusInk else white,true,1)
         if(compact)return
         r.track?.let{
             box(12f,84f,w-24f,1f,rule)
@@ -157,7 +157,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val a=if(r.aboard)null else t.arrival
             val dest=next?.destination().orEmpty()
             val d=min(78f,dest.length*13f)
-            text(cap,12f,top+3f,bound-30f-d,21f,14f,mint,true,-1)
+            text(cap,12f,top+3f,bound-30f-d,21f,14f,statusInk,true,-1)
             text(dest,bound-12f-d,top+3f,d,21f,13f,gray,true,1)
             val tight=next!=null&&t.arrival!=null&&next.depart-t.arrival<=4
             val x2=if(a==null)12f else 113f
@@ -187,7 +187,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val c=r.plan.first
         val tone=when{
             r.risk->red
-            r.kind in listOf("normal","recovery")->mint
+            r.kind in listOf("normal","recovery")->statusInk
             r.kind=="missing"->gray
             else->yellow
         }
@@ -224,7 +224,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         if(r.data.has("arrival")||r.better!=null){
             box(0f,116f,w,h-116f,0xff15212d.toInt())
             text(r.summary,12f,117f,336f,28f,15f,white,true,-1)
-            r.better?.let{text(it,12f,144f,336f,27f,17f,mint,true,-1)}
+            r.better?.let{text(it,12f,144f,336f,27f,17f,statusInk,true,-1)}
         }
     }
     fun draw(){

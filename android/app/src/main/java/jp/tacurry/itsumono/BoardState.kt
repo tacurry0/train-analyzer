@@ -27,7 +27,7 @@ data class Profile(val main:Config,val label:String="",val opacity:Int=100,val a
         return if(c.ready>0 && now-c.ready>=3600000L)c.copy(ready=0) else c
     }
     fun change(now:Long,c:Config)=if(alternate(now))copy(alt=c) else copy(main=c)
-    fun duplicate()=copy(label=(label.ifBlank { main.station }+" コピー").take(32),
+    fun duplicate()=copy(label="",
         main=main.copy(ready=0),alt=alt?.copy(ready=0))
     fun encode()=JSONObject().put("main",main.json()).put("label",label).put("opacity",opacity)
         .put("alt",alt?.json()).put("days",JSONArray(days.toList())).put("start",start).put("end",end).toString()

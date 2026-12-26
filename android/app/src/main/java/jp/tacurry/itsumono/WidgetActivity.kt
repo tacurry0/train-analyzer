@@ -27,12 +27,13 @@ class WidgetActivity:BoardActivity(){
         super.onCreate(state)
         Boards.migrate(this)
         val fromStation=if(callingPackage==packageName)Profile.decode(intent.getStringExtra("boardProfile")) else null
+        suggested=intent.getStringExtra("station").orEmpty()
         if(fromStation!=null)editor(0,fromStation)
         else if(intent.action==Intent.ACTION_PICK&&callingPackage==packageName){
             editing=true
             val body=page("通知する駅")
             val pick=button("駅・路線・方面を選択",true){
-                edit(Boards.draft(this)?.main){s->
+                edit(if(suggested.isNotBlank())null else Boards.draft(this)?.main){s->
                     setResult(RESULT_OK,Intent().putExtra("selection",Profile(s).encode()))
                     finish()
                 }
@@ -52,57 +53,125 @@ class WidgetActivity:BoardActivity(){
         super.onResume()
         if(!editing)listBoards()
     }
+    private val cacheListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+        if(key?.startsWith("cache:")==true&&!editing&&!isFinishing&&!isDestroyed)listeners[key.substringAfter(":").toIntOrNull()]?.invoke()
+    }
+    private val listeners=mutableMapOf<Int,()->Unit>()
+    override fun onStart(){
+        super.onStart()
+        getSharedPreferences("widgets-v3",0).registerOnSharedPreferenceChangeListener(cacheListener)
+    }
+    override fun onStop(){
+        getSharedPreferences("widgets-v3",0).unregisterOnSharedPreferenceChangeListener(cacheListener)
+        super.onStop()
+    }
+    private fun boardImage()=ImageView(this).apply{
+        adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER
+        maxHeight=dp(160);setBackgroundColor(secondary)
+    }
+    private fun preview(view:ImageView,c:Config,d:Result?,opacity:Int,id:Int=0){
+        val now=System.currentTimeMillis()
+        val data=d?:Result(emptyList(),emptyList())
+        val near=if(id>0)Boards.near(this,id,c,data,now) else c.mode==1||c.mode==2&&automatic(c,data,now)
+        val height=if(c.limit==3&&!near)160 else 126
+        val bitmap=Bitmap.createBitmap(1080,height*3,Bitmap.Config.ARGB_8888)
+        BoardPainter(bitmap,c,data,360f,height.toFloat(),near,opacity,d==null).draw()
+        view.setImageBitmap(bitmap)
+        view.contentDescription=c.description()+"　"+data.trains.joinToString("、"){it.summary()}
+    }
+    private fun Profile.customName()=label.takeUnless{it.isBlank()||it.matches(Regex(Regex.escape(main.station)+"(駅|[0-9]+| コピー)*"))}
+    private fun autoTitle(c:Config)=c.station+"駅　"+c.line.direction(c.from,c.dir)
+    private fun add(){
+        val templates=runCatching{JSONArray(AlertStore.prefs(this).getString("templates","[]")).strings().mapNotNull{Profile.decode(it)}}.getOrDefault(emptyList())
+        val choices=mutableListOf("駅名から選ぶ")
+        choices+=RouteChoices.favorites.map{"★　"+it+"駅"}
+        choices+=templates.map{"復元　"+it.label.ifBlank{autoTitle(it.main)}}
+        if(choices.size==1){editor(0,null);return}
+        AlertDialog.Builder(this).setTitle("ウィジェットを追加").setItems(choices.toTypedArray()){_,i->
+            val s=RouteChoices.favorites.getOrNull(i-1)
+            when{
+                i==0->editor(0,null)
+                s!=null->{suggested=s;editor(0,null)}
+                else->editor(0,templates[i-1-RouteChoices.favorites.size].duplicate().copy(label=templates[i-1-RouteChoices.favorites.size].label))
+            }
+        }.show()
+    }
+    private var suggested=""
     private fun listBoards(){
-        editing=false
-        val body=page("ウィジェット")
-        body.addView(button("＋  ホーム画面に追加",true){editor(0,Boards.draft(this))},-1,-2)
-        body.gap(20)
+        editing=false;listeners.clear()
+        val body=page("ウィジェット","widgets")
+        action("＋","ウィジェットを追加"){add()}
+        action("?","使い方"){
+            AlertDialog.Builder(this).setTitle("発車標の操作")
+                .setMessage("列車をタップ　時刻表・接近案内を切替\n駅名をタップ　アプリを開く\n右上の矢印　更新\n\n自動切替は位置を確認できた便で発車5分前から有効です。")
+                .setPositiveButton("閉じる",null).show()
+        }
         val ids=Boards.ids(this)
         if(ids.isEmpty()){
-            body.addView(label("ホーム画面の長押しからも「Train Analyzer」を追加できます。"))
-            body.gap()
+            body.gap(64)
+            body.addView(button("＋  ホーム画面に追加",true){add()},-1,-2)
         }
-        val now=System.currentTimeMillis()
         for(id in ids){
             val p=Boards.profile(this,id)
-            val s=p?.active(now)
-            val card=stack().apply{setPadding(dp(16),dp(14),dp(16),dp(16));background=panel(0xff18232f.toInt())}
-            card.addView(label(p?.label?.ifBlank { s!!.station+"駅" }?:"未設定",19,Color.WHITE,true))
-            card.gap(6)
-            if(s!=null){
-                card.addView(label(s.description(),14,mint,true));card.gap()
-                if(p.alt!=null){card.addView(label("時間帯切替  "+hm(p.start)+" – "+hm(p.end)));card.gap()}
-                if(Boards.cached(this,id,s,now)?.fallback==true){
-                    card.addView(label("区間ごとのデータを使用中です。一部の便が表示されない場合があります。",12));card.gap()
+            val c=p?.active(System.currentTimeMillis())
+            if(c==null){body.addView(button("駅を設定する"){editor(id,null)},-1,-2);continue}
+            val title=p.customName()?:autoTitle(c)
+            val header=row()
+            header.fill(label(title,17,mainText,true))
+            val more=button("⋮"){}.apply{background=null;textSize=22f;contentDescription=title+"のメニュー"}
+            header.addView(more,dp(40),dp(44))
+            body.addView(header)
+            val view=boardImage()
+            body.addView(view,-1,-2)
+            view.setOnClickListener{editor(id,p)}
+            val foot=row()
+            val status=label("",14)
+            status.minWidth=dp(38);status.minHeight=dp(44);status.gravity=Gravity.CENTER
+            val stamp=label("",13)
+            foot.addView(status)
+            foot.fill(label(listOf("時刻表","接近案内","自動切替")[c.mode],13))
+            foot.addView(stamp)
+            foot.addView(button("↻"){
+                stamp.text="更新中…";TrainWidgetProvider.refresh(this,id)
+            }.apply{contentDescription="更新";textSize=21f;background=null;setTextColor(accent)},dp(42),dp(44))
+            body.addView(foot);body.gap(8)
+            fun render(){
+                val d=Boards.cached(this,id,c,System.currentTimeMillis())
+                preview(view,c,d,p.opacity,id)
+                stamp.text=if(d==null)"未取得" else clock(d.stamp)+" 更新"
+                val live=d?.trains?.count{it.delayKnown}?:0
+                val state=when{
+                    d==null->Triple("○",muted,"データ未取得です。更新をタップしてください。")
+                    d.failed->Triple("!",0xffef6666.toInt(),"最新情報を取得できません。前回の時刻表があれば表示します。")
+                    d.fallback->Triple("◷",0xffd49a28.toInt(),"区間データによる表示です。一部の便が含まれない場合があります。")
+                    live==0->Triple("○",muted,"時刻表のみ。遅れは未確認です。")
+                    live<d.trains.size->Triple("◷",0xffd49a28.toInt(),"一部の列車の遅れを確認できました。")
+                    else->Triple("●",0xff36ac73.toInt(),"最新の運行情報を取得しました。")
                 }
-                card.addView(button("この発車標から通知を作成"){
-                    startActivity(Intent(this,AlertsActivity::class.java).putExtra("widgetId",id))
-                },-1,-2);card.gap()
-                if(s.walk>0){
-                    card.addView(button(if(s.ready==0L)"駅に向かう" else hm(minute(s.ready))+" 駅着の固定を解除"){
-                        val t=System.currentTimeMillis()
-                        val current=p.active(t)
-                        val ready=if(current.ready>0)0 else t+60000L*current.walk
-                        Boards.save(this,id,p.change(t,current.copy(ready=ready)))
-                        TrainWidgetProvider.refresh(this,id)
-                        if(ready>0){
-                            val i=Intent(this,AlertsActivity::class.java).putExtra("rideWidget",id)
-                            startActivity(i)
-                        }
-                        listBoards()
-                    },-1,-2);card.gap()
-                }
+                status.text=state.first;status.setTextColor(state.second);status.contentDescription=state.third
+                status.setOnClickListener{AlertDialog.Builder(this).setTitle("データの状態").setMessage(state.third).setPositiveButton("閉じる",null).show()}
             }
-            val tools=row()
-            tools.fill(button("編集"){editor(id,p?:Boards.draft(this))})
-            if(p!=null){tools.gap(8);tools.fill(button("複製"){editor(0,p.duplicate())})}
-            tools.gap(8);tools.fill(button("更新"){TrainWidgetProvider.refresh(this,id);toast("更新中…")})
-            card.addView(tools)
-            body.addView(card);body.gap()
+            listeners[id]=::render;render()
+            more.setOnClickListener{
+                val options=mutableListOf("編集","複製","通知を作成")
+                if(c.walk>0)options+=if(c.ready>0)"駅着の固定を解除" else "駅に向かう"
+                AlertDialog.Builder(this).setTitle(title).setItems(options.toTypedArray()){_,i->
+                    when(i){
+                        0->editor(id,p)
+                        1->editor(0,p.duplicate())
+                        2->startActivity(Intent(this,AlertsActivity::class.java).putExtra("widgetId",id))
+                        3->{
+                            val t=System.currentTimeMillis()
+                            val ready=if(c.ready>0)0L else t+60000L*c.walk
+                            Boards.save(this,id,p.change(t,c.copy(ready=ready)))
+                            TrainWidgetProvider.refresh(this,id)
+                            if(ready>0)startActivity(Intent(this,AlertsActivity::class.java).putExtra("rideWidget",id))
+                            listBoards()
+                        }
+                    }
+                }.show()
+            }
         }
-        body.addView(label("列車の行をタップすると時刻表と接近案内が切り替わります。駅名でアプリを開き、右上の矢印でそのウィジェットだけ更新します。"))
-        body.gap()
-        body.addView(label("自動切替では位置が確認できた便だけ発車5分前に接近案内へ切り替わります。タップした表示はその便の発車まで、最長10分間優先します。",13))
     }
     private fun editor(id:Int,base:Profile?){
         editing=true
@@ -112,22 +181,47 @@ class WidgetActivity:BoardActivity(){
         var end=base?.end?:1320
         val days=(base?.days?:(1..5).toSet()).toMutableSet()
         val body=page(if(id==0)"発車標を追加" else "発車標の設定")
-        body.addView(label("名前",14,mint,true))
-        val name=EditText(this).apply{hint="例  朝の通学";setSingleLine();setText(base?.label?:"")}
+        val board=boardImage()
+        toolbar.post{if(board.isAttachedToWindow)board.requestLayout()}
+        (toolbar.parent as LinearLayout).addView(board,1,LinearLayout.LayoutParams(-1,-2).apply{setMargins(dp(16),0,dp(16),dp(8))})
+        var opacity=base?.opacity?:100
+        var result:Result?=null
+        var key=""
+        fun render(){
+            val s=main?:return
+            if(s.cacheKey()!=key){
+                key=s.cacheKey()
+                result=Boards.cached(this,id,s,System.currentTimeMillis())
+                if(result==null)thread{
+                    val data=runCatching{RailApi.load(s)}.getOrElse{Result(emptyList(),emptyList(),error="データ未取得",failed=true)}
+                    runOnUiThread{
+                        val active=main
+                        if(!isDestroyed&&board.isAttachedToWindow&&active?.cacheKey()==s.cacheKey()){
+                            result=data
+                            preview(board,active,data,opacity)
+                        }
+                    }
+                }
+            }
+            preview(board,s,result,opacity)
+        }
+        render()
+        body.addView(label("名前",14,mainText,true))
+        val name=EditText(this).apply{hint=main?.let{autoTitle(it)}?:"駅と方面から自動設定";setSingleLine();setText(base?.customName().orEmpty())}
         body.addView(name);body.gap()
-        body.addView(label("駅・路線・方面",14,mint,true));body.gap(6)
+        body.addView(label("駅・路線・方面",14,mainText,true));body.gap(6)
         lateinit var regular:Button
         regular=button(main?.description()?:"駅と路線を選択"){
-            edit(main){main=it;regular.text=it.description()}
+            edit(main){main=it;regular.text=it.description();name.hint=autoTitle(it);render()}
         }
         body.addView(regular,-1,-2);body.gap(16)
         val op=base?.opacity?:100
-        val display=label("背景の濃さ  "+op+"%",14,mint,true)
+        val display=label("背景の濃さ  "+op+"%",14,mainText,true)
         body.addView(display)
         val slider=SeekBar(this).apply{
             min=35;max=100;progress=op
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(v:SeekBar,p:Int,user:Boolean){display.text="背景の濃さ  "+p+"%"}
+                override fun onProgressChanged(v:SeekBar,p:Int,user:Boolean){opacity=p;display.text="背景の濃さ  "+p+"%";render()}
                 override fun onStartTrackingTouch(v:SeekBar){}
                 override fun onStopTrackingTouch(v:SeekBar){}
             })
@@ -140,7 +234,7 @@ class WidgetActivity:BoardActivity(){
         "月火水木金土日".forEachIndexed { i,ch->
             val day=i+1
             val b=button(ch.toString()){ }
-            fun show(){b.setTextColor(if(day in days)ink else muted);b.background=panel(if(day in days)mint else 0xff263645.toInt(),7)}
+            fun show(){b.setTextColor(if(day in days)onAccent else muted);b.background=panel(if(day in days)accent else secondary,7)}
             b.setPadding(0,0,0,0)
             b.setOnClickListener {if(!days.add(day))days.remove(day);show()}
             show()
@@ -175,8 +269,7 @@ class WidgetActivity:BoardActivity(){
                 } else listBoards()
             }
         },-1,-2)
-        body.gap()
-        body.addView(label("設定はこの発車標だけに適用します。時間帯は日本時間です。切替は指定時刻以降の最初の更新で反映されます。",13))
+        body.dockLast()
         if(main==null)regular.performClick()
     }
     private fun pin(p:Profile){
@@ -218,7 +311,7 @@ class WidgetActivity:BoardActivity(){
         val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(4),dp(20),dp(10)) }
         val scroll=ScrollView(this).apply {addView(form)}
         fun title(s:String)=TextView(this).apply {
-            text=s;setTextColor(mint);textSize=14f
+            text=s;setTextColor(mainText);textSize=14f
             setPadding(0,dp(10),0,dp(4));form.addView(this)
         }
         fun Spinner.items(values:List<String>,index:Int=0){
@@ -237,7 +330,7 @@ class WidgetActivity:BoardActivity(){
         }
         title("乗車駅")
         val station=AutoCompleteTextView(this).apply{
-            threshold=1;setSingleLine();setText(old?.station?:"国分寺")
+            threshold=1;setSingleLine();setText(old?.station?:suggested.ifBlank{RouteChoices.favorites.firstOrNull().orEmpty()});suggested=""
             setAdapter(ArrayAdapter(this@WidgetActivity,android.R.layout.simple_dropdown_item_1line,catalog.flatMap { it.stops }.distinct().sorted()))
             setSelectAllOnFocus(true);form.addView(this)
         }
@@ -256,7 +349,6 @@ class WidgetActivity:BoardActivity(){
         val paid=CheckBox(this).apply {text="ライナーなど有料と判別できる便を除く";isChecked=old?.noPaid==true;form.addView(this)}
         var kinds=old?.kinds?:emptySet()
         val filter=Button(this).apply {form.addView(this)}
-        title("徒歩時間を設定すると「駅に向かう」で到着時刻を固定できます。区間検索は一部の便が対象外です。").textSize=12f
         fun caption(){filter.text="種別　"+if(kinds.isEmpty())"すべて" else kinds.joinToString("・")}
         var lines=listOf<Line>()
         var dirs=listOf<Int>()
@@ -305,7 +397,40 @@ class WidgetActivity:BoardActivity(){
             val mins=walk.text.toString().toIntOrNull()?.takeIf{it in 0..60}?:return null
             return Config(l,l.stops.indexOf(stationName()),d,mins,0,to,mode.selectedItemPosition,kinds,paid.isChecked,count.selectedItemPosition+1)
         }
-        val dlg=AlertDialog.Builder(this).setTitle("駅・路線・方面").setView(scroll)
+        val holder=stack()
+        val live=boardImage()
+        if(intent.action!=Intent.ACTION_PICK)holder.addView(live,-1,dp(100))
+        holder.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        var lastKey=""
+        var last:Result?=null
+        val pending=Runnable{
+            val c=config()?:return@Runnable
+            val key=c.cacheKey()
+            if(key!=lastKey){
+                lastKey=key;last=null
+                thread{
+                    val data=runCatching{RailApi.load(c)}.getOrElse{Result(emptyList(),emptyList(),error="データ未取得",failed=true)}
+                    runOnUiThread{
+                        val current=config()
+                        if(!isDestroyed&&live.isAttachedToWindow&&current?.cacheKey()==key){last=data;preview(live,current,data,100)}
+                    }
+                }
+            }
+            preview(live,c,last,100)
+        }
+        fun redraw(){
+            if(intent.action!=Intent.ACTION_PICK){live.removeCallbacks(pending);live.postDelayed(pending,380)}
+        }
+        line.change{updateDir();redraw()};direction.change{updateTo();redraw()}
+        sort.change{visibility();redraw()};mode.change{redraw()};count.change{redraw()};compare.change{redraw()}
+        paid.setOnCheckedChangeListener{_,_->redraw()}
+        walk.addTextChangedListener(object:android.text.TextWatcher{
+            override fun afterTextChanged(e:android.text.Editable?){redraw()}
+            override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+            override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+        })
+        redraw()
+        val dlg=AlertDialog.Builder(this).setTitle("駅・路線・方面").setView(holder)
             .setNegativeButton("キャンセル",null).setPositiveButton("決定",null).show()
         settingsDialog=dlg
         filter.setOnClickListener {
@@ -322,8 +447,8 @@ class WidgetActivity:BoardActivity(){
                     val checked=BooleanArray(items.size){items[it] in kinds}
                     AlertDialog.Builder(this).setTitle("表示する種別（未選択ですべて）")
                         .setMultiChoiceItems(items.toTypedArray(),checked){_,i,v->checked[i]=v}
-                        .setNeutralButton("すべて"){_,_->kinds=emptySet();caption()}
-                        .setPositiveButton("決定"){_,_->kinds=items.filterIndexed{i,_->checked[i]}.toSet();caption()}
+                        .setNeutralButton("すべて"){_,_->kinds=emptySet();caption();redraw()}
+                        .setPositiveButton("決定"){_,_->kinds=items.filterIndexed{i,_->checked[i]}.toSet();caption();redraw()}
                         .setNegativeButton("キャンセル",null).show()
                 }
             }

@@ -88,28 +88,38 @@ object RailApi {
             connection.connectTimeout=2600
             connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/1.6")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/2.0")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
     @Volatile private var retryNewApiAt=0L
+    @Volatile private var retryStationAt=0L
     fun load(c:Config):Result {
-        val root=if(System.currentTimeMillis()<retryNewApiAt)null else try {
+        val root=if(c.limit>3||System.currentTimeMillis()<retryNewApiAt)null else try {
             JSONObject(get("widget?"+c.query()))
         } catch(e:java.io.IOException) {
-            if(e.message!="HTTP 404")throw e
-            retryNewApiAt=System.currentTimeMillis()+300000
+            if(e.message=="HTTP 400")throw e
+            if(e.message=="HTTP 404")retryNewApiAt=System.currentTimeMillis()+300000
             null
         }
-        if(root!=null && root.has("threshold")) {
+        if(root!=null && root.has("threshold") && root.has("rows") && root.has("kinds")) {
             return Result(select(c,root.getJSONArray("rows").objects(),System.currentTimeMillis()),
                 root.getJSONArray("kinds").strings(),failed=root.optString("unavailable")=="live")
+        }
+        if(c.to==null&&System.currentTimeMillis()>=retryStationAt){
+            val station=runCatching{JSONObject(get("station?line="+c.line.id+"&from="+c.from+"&dir="+c.dir))}
+                .onFailure{if(it.message=="HTTP 404")retryStationAt=System.currentTimeMillis()+300000}.getOrNull()
+            if(station?.has("rows")==true&&station.optString("unavailable")!="table"){
+                val rows=station.getJSONArray("rows").objects()
+                return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.optString("kind")}.distinct(),
+                    failed=station.optString("unavailable")=="live")
+            }
         }
         // Older Workers serve stop pairs only. Merge local and express stopping points.
         val ahead=c.line.ahead(c.from,c.dir)
         val stops=if(c.to!=null) listOf(c.to) else if(c.line.loop)ahead.take(1) else listOfNotNull(ahead.firstOrNull(),
-            ahead.firstOrNull { c.line.stops[it] in hubs && it!=ahead.first() },ahead.lastOrNull()).distinct()
+            ahead.firstOrNull { c.line.stops[it] in hubs && it!=ahead.first() },ahead.drop(1).firstOrNull(),ahead.lastOrNull()).distinct()
         if(c.line.loop && c.to!=null && ahead.indexOf(c.to)>=c.line.size/2)
             return Result(emptyList(), emptyList(),true,"この方面の到着順は専用APIが必要です")
         val pool=java.util.concurrent.Executors.newFixedThreadPool(3)

@@ -20,14 +20,14 @@ export function atStation(graph,key){
  }
  return [...result.values()];
 }
-let legacy=false;
+let legacyUntil=0;
 export async function loadBoard(b,signal){
  const {line,from,dir}=b;
- if(!legacy){
+ if(Date.now()>=legacyUntil){
   const r=await fetch('./api/station?'+new URLSearchParams({line:line.id,from,dir}),{signal,cache:'no-store'});
   if(r.ok)return r.json();
   if(r.status!==404)throw Error();
-  legacy=true;
+  legacyUntil=Date.now()+300000;
  }
  const loop=line.id==='JR-East.Yamanote';
  const ids=line.stops.map((_,j)=>j).filter(j=>(j-from)*dir>0);
@@ -87,4 +87,25 @@ export function baseline(parts,first,now,buffer){
   chosen.push(t);
  }
  return chosen;
+}
+
+// Only keep departures with a feasible path to the destination for deadline searches.
+export function searchBoards(parts,now,buffer,mode,time){
+ if(mode==='now'||!parts.length)return parts;
+ if(mode==='depart'){
+  const ids=new Set(connections([parts[0]],[],now).stages[0].rows.filter(t=>t.depart>=time).map(t=>t.number+'|'+t.time+'|'+t.end));
+  return parts.map((b,i)=>i||!b?.rows?b:{...b,rows:b.rows.filter(t=>ids.has(t.number+'|'+t.time+'|'+t.end))});
+ }
+ let latest=mode==='last'?Infinity:time;
+ const result=parts.slice();
+ for(let i=parts.length-1;i>=0;i--){
+  const part=parts[i];
+  if(!part?.rows||part.unavailable==='table')return parts;
+  const eligible=connections([part],[],now).stages[0].rows.filter(t=>t.arrive!=null&&t.arrive<=latest);
+  const ids=new Set(eligible.map(t=>t.number+'|'+t.time+'|'+t.arrival+'|'+t.end));
+  result[i]={...part,rows:part.rows.filter(t=>ids.has(t.number+'|'+t.time+'|'+t.arrival+'|'+t.end))};
+  latest=(eligible.at(-1)?.depart??-Infinity)-buffer;
+  if(!i&&eligible.length)result[i].latest=eligible.at(-1);
+ }
+ return result;
 }

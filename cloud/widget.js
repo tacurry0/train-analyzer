@@ -10,8 +10,11 @@ export function selectWidget(board,{walk=0,ready=0,arrival=false,kinds=[],exclud
    !(excludePaid&&(/有料|ライナー|指定席|S-TRAIN|THトレイン/.test(t.kind)||
      (t.kind==='特急'&&/^(JR-East|Seibu|Tobu)\./.test(line))))&&(!arrival||t.arrive!=null));
  if(arrival)eligible.sort((a,b)=>a.arrive-b.arrive||a.depart-b.depart);
- return {ts:now,threshold,scheduled:board.scheduled,unavailable:board.unavailable,
-  kinds:[...new Set(board.rows.map(t=>t.kind))],rows:eligible.slice(0,limit)};
+ const rowsOut=eligible.slice(0,limit);
+ const liveCount=rowsOut.filter(t=>Number.isInteger(t.delay)&&t.delay>=0&&t.until>now&&t.at).length;
+ const status=board.unavailable==='live'?'error':!liveCount?'timetable':liveCount===rowsOut.length?'live':'partial';
+ return {ts:now,status,source:board.station?'station':'train',threshold,scheduled:board.scheduled,unavailable:board.unavailable,
+  kinds:[...new Set(board.rows.map(t=>t.kind))],rows:rowsOut};
 }
 
 export async function railWidget(req,env){
