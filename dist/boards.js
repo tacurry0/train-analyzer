@@ -105,7 +105,14 @@ export function withPast(part,now,since){
   if(!live&&past&&t.wasCancelled)continue;
   const existing=map.get(key);
   if(existing?.until>now&&!live)continue;
-  map.set(key,{...t,past});
+  if(existing?.wasCancelled&&!live)continue;
+  // Older feeds may include the same call in all three lists.
+  const departed=!!(t.leftStation||existing?.leftStation||(part.inTransit||[]).includes(t));
+  const row={...existing,...t,leftStation:departed,past:past||departed};
+  if(!live&&Number.isInteger(row.pastDelay)&&row.time+row.pastDelay>=minute&&!departed&&!part.rows.includes(t)){
+   map.delete(key);continue;
+  }
+  map.set(key,row);
  }
  return {...part,since:Math.max(180,minute-180,since),rows:[...map.values()]};
 }

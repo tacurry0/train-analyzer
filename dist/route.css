@@ -398,3 +398,74 @@ body:not(.riding) .miniTrip,.wide :is(#journeyTools,#onTrip,#timeHint){display:n
 #quickSearch h3{color:var(--muted);font-size:14px;margin:20px 0 4px}
 #quickSearch button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
 #quickSearch button span{font-size:22px;color:var(--muted)}
+
+/* 3.0. Keep the departure board above the actions. */
+#trip{display:flex;align-items:center;gap:6px;min-height:44px;font-weight:700;text-align:left;flex-wrap:wrap;white-space:normal;line-height:1.3}
+#trip span{margin:0}
+#trip:after{content:'';display:block;width:7px;height:7px;transform:rotate(45deg);border:solid var(--muted);border-width:0 2px 2px 0;margin:0 3px 4px}
+.summary:has(.tripSummary:empty+button) #trip{max-width:calc(100% - 132px)}
+.summary:has(.tripSummary:empty+button) .chooser button{font-size:13px}
+#arrivalHero{padding:4px 0 9px;margin-top:0}
+#stationHead,#journeyTools,.summary{margin-inline:1px}
+#journeyTools{position:sticky;bottom:calc(60px + env(safe-area-inset-bottom));z-index:3;background:var(--page,#121316);padding:8px 0;margin-block:6px 0;gap:8px}
+#journeyTools button{min-height:48px;font-size:16px}
+#journeyTools #routeAlert{background:var(--soft);min-width:50px;color:var(--ink)}
+body.riding #journeyTools{display:none}
+#legs .lineBoard{border-radius:10px;box-shadow:none}
+#legs .stationBoard .boardTitle{min-height:48px}
+#legs .moreTrains{color:#b5d6ff;font-size:14px;min-height:44px;flex:none;gap:6px;padding-inline:8px 10px}
+#legs .stationBoard .dots{color:#dedfe4;width:35px;min-height:44px}
+#legs .bandButton{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-height:48px;column-gap:6px}
+#legs .bandButton .chip{max-width:none;display:contents}
+#legs .bandButton .toward{grid-column:2;grid-row:2;text-align:left;margin:0;font-size:12px;line-height:1.2}
+#legs .bandButton .emblem{grid-row:1/3}
+#legs .bandButton .caret{grid-column:3;grid-row:1/3}
+#legs .stationBoard .boardTitle .bandButton{row-gap:2px;text-align:left}
+#legs .stationBoard .ride{min-height:52px}
+#legs .lineBoard .ride{grid-template-columns:minmax(0,1fr) minmax(0,43%);grid-template-rows:auto auto auto;padding:9px 12px;column-gap:6px}
+#legs .lineBoard .ride:after{display:none}
+#legs .ride .timing{grid-column:1;grid-row:1/3;justify-content:flex-start;gap:.16em;font-size:clamp(22px,calc(8.75cqw * var(--scale)),39px)}
+#legs .ride .timing.delayed{font-size:clamp(20px,calc(8.3cqw * var(--scale)),36px)}
+#legs .ride .timing.delayed small{font-size:.54em}
+#legs .ride .timing:not(.delayed) .signal{order:2;margin-left:4px}
+#legs .ride .timing:not(.delayed):after{content:'発';font-size:.48em;color:#d1d3da}
+#legs .ride .trainKind{grid-column:2;grid-row:2;color:#c6c9d1;font-size:calc(13px * var(--scale));text-align:right;line-height:1.4}
+#legs .ride .endName{grid-column:2;grid-row:1;justify-content:flex-end;font-size:calc(18px * var(--scale))}
+#legs .ride .flags{grid-row:3}
+#legs .ride .timing.unconfirmed{color:#eeeef2}
+#legs .ride.picked{box-shadow:none;background:var(--board)}
+#legs .transfer{margin-block:0;min-height:52px}
+#legs .boardTitle .chip{overflow-wrap:anywhere;white-space:normal;min-width:0}
+#legs .lineBoard .boardTitle .chip .emblem{flex:none}
+#legs .moreTrains:disabled{opacity:.6}
+#legs .lineBoard:not(.stationBoard) .boardTitle{min-height:44px}
+#nearby{width:min(100%,540px);max-width:100%;padding:0;margin:auto auto 0;max-height:90dvh;background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;border:1px solid var(--line)}
+#nearby[open]{display:flex;flex-direction:column}
+#nearby .heading{padding:6px 16px 0;justify-content:space-between;min-height:50px;border:0;background:var(--panel)}
+#nearby .heading h2{font-size:20px}
+.nbInfo{color:var(--muted);padding:0 16px 12px;font-size:14px;border-bottom:1px solid var(--line)}
+.nbList{position:relative;overflow-y:auto;overscroll-behavior:contain;max-height:61dvh;min-height:110px}
+.nbTrain{width:100%;display:grid;grid-template-columns:30% minmax(0,1fr) auto;align-items:center;gap:8px;text-align:left;padding:10px 14px;min-height:66px;border-bottom:1px solid var(--line)}
+.nbTrain span,.nbTrain small,.nbTime b{display:block}
+.nbTrainText{overflow-wrap:anywhere}
+.nbTrain small,.nbHint{font-size:13px;font-weight:400;color:var(--muted)}
+.nbTime b{font-size:clamp(21px,6.5vw,26px);line-height:1.16}
+.nbPast{color:var(--muted)}
+.nbLate{color:var(--amber)}
+.nbNow{background:var(--page,#111316);color:var(--action);display:flex;gap:12px;align-items:center;padding:9px 0;font-weight:600;font-size:13px}
+.nbNow:before,.nbNow:after{content:'';flex:1;height:1px;background:currentColor}
+.nbActive{background:color-mix(in srgb,var(--action) 12%,var(--panel))}
+.nbSelect{color:var(--action);font-size:14px}
+.nbTrain:disabled .nbSelect{color:var(--muted)}
+.nbHint{padding:14px}
+.nbTools{display:flex;justify-content:space-between;gap:10px;padding:0 16px env(safe-area-inset-bottom);border-top:1px solid var(--line)}
+.nbTools button,#revert button{min-height:48px;font-size:14px;color:var(--action)}
+#revert{position:fixed;bottom:calc(73px + env(safe-area-inset-bottom));color:var(--ink);background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 18px #0004;border-radius:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;width:min(92%,410px);padding:0 16px;font-size:14px;z-index:8}
+body:has(#nearby[open]){overflow:hidden}
+#menuBody .setting select{min-width:0;max-width:78%;text-overflow:ellipsis}
+@media(min-width:580px){#nearby{margin:auto;border-radius:16px}}
+@media(max-width:360px){#legs .moreTrains{padding-inline:6px 9px;font-size:13px}#legs .stationBoard .dots{width:31px}#trip{font-size:18px}}
+
+#tripUndo{position:fixed;bottom:calc(66px + env(safe-area-inset-bottom));right:3%;z-index:8;min-height:44px;background:#324f72;color:white;font-size:14px;padding:0 12px}
+body:has(#tripUndo:not([hidden])) #onTrip{padding-right:108px}
+body:has(#tripUndo:not([hidden])) #onTrip:after,.wide #tripUndo,.tripFocus #onTrip{display:none}

@@ -41,5 +41,5 @@ test('遅延発生と拡大の個別設定。非通知でも比較基準を記�
 });
 test('API対応状況に秘密情報を含めない',async()=>{
  const r=await worker.fetch(new Request('https://local/api/capabilities'),{SUBS:{},FCM_CLIENT:'unconfigured'});
- assert.deepEqual(await r.json(),{version:2,ride:1,history:180,widget:true,station:true,train:true,android:false});
+ assert.deepEqual(await r.json(),{version:3,ride:1,history:180,nearby:true,widget:true,station:true,train:true,android:false});
 });

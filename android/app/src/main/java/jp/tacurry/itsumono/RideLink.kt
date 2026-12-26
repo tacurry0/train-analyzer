@@ -19,10 +19,15 @@ internal fun rideLink(c:Config,board:BoardFeed,incoming:Departure,prior:RideLink
         ?:board.rows.filter{it.time>=arrival-incoming.delayMinutes+minimum&&it.time>=clock}.minByOrNull{it.time}
             ?.takeIf{it.time<arrival+minimum}
     // A train that already left can only be selected by confirming the actual transfer.
-    val original=previous?.let{board.match(it,true,now)?:it.at(now)}
+    fun observed(t:Departure):Departure{
+        val updated=board.match(t,true,now)
+        return updated?.takeIf{it.cancelled||it.delayKnown||it.validLocation()}?:t.onBoardAt(now)
+    }
+    val original=previous?.let(::observed)
     val tight=original!=null&&(original.cancelled||original.depart<arrival+minimum)
     val alreadyLeft=original!=null&&(original.depart<clock||board.riding.any{it.key==original.key})
-    val confirm=prior.confirm?:original?.takeIf{aboard&&!tight&&alreadyLeft&&arrival<=clock&&prior.target!=null}
+    val confirm=if(!aboard)null else prior.confirm?.let(::observed)?.takeUnless{it.cancelled}
+        ?:original?.takeIf{!tight&&alreadyLeft&&arrival<=clock&&prior.target!=null}
     val dropped=if(tight)original else prior.missed
     val match=options.indexOfFirst{it.key==original?.key}
     val ordered=if(match>=0)options.drop(match) else options

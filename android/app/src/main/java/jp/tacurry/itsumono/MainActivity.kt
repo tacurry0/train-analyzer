@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/2.2.1"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/3.0"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -93,6 +93,14 @@ class MainActivity : Activity() {
                         "/android-choose"->if(r.hasGesture()){
                             val leg=u.getQueryParameter("leg")?.toIntOrNull()
                             RidePicker(this@MainActivity).active(leg)
+                        }
+                        "/android-live-choice"->if(r.hasGesture()){
+                            val idx=u.getQueryParameter("index")?.toIntOrNull()
+                            if(idx!=null&&u.getQueryParameter("session")==choiceSession.toString()){
+                                val handler=onChoice
+                                onChoice=null
+                                handler?.invoke(idx)
+                            }
                         }
                         "/android-pick"->if(r.hasGesture())pickFromBoard()
                         "/android-trip-action"->{
@@ -183,6 +191,16 @@ class MainActivity : Activity() {
             if(task!=null&&results.firstOrNull()==0)beginRide(task) else toast("案内には通知の許可が必要です")
         }
     }
+    private var choiceSession=0
+    private var onChoice:((Int)->Unit)?=null
+    internal fun showChoices(data:JSONObject,choose:(Int)->Unit){
+        val session=++choiceSession
+        onChoice=choose
+        data.put("session",session)
+        web.evaluateJavascript("window.trainLivePicker?.("+data.toString()+")"){result->
+            if(result!="true"&&session==choiceSession){onChoice=null;choose(-1)}
+        }
+    }
     private fun pickFromBoard(){
         web.evaluateJavascript("window.trainPickData?.()"){raw->
             if(isFinishing||isDestroyed)return@evaluateJavascript
@@ -213,8 +231,12 @@ class MainActivity : Activity() {
                 val saved=RideJournal.active(this)
                 val active=saved?.let{AlertPlan.decode(it.optString("plan"))}
                 val same=active!=null&&active.legs.map{it.section()}==p.legs.map{it.section()}
-                if(same)RidePicker(this).pick(active!!,pos,value.getInt("clock"),saved,seed)
-                else RidePicker(this).pick(p,pos,value.getInt("clock"),null,seed)
+                val picker=RidePicker(this)
+                val target=if(same)active!! else p
+                val current=if(same)saved else null
+                if(seed!=null&&value.optBoolean("direct")&&!seed.cancelled&&value.optLong("day")==rideDay(System.currentTimeMillis())){
+                    picker.selectTrain(target,pos,current,seed,true)
+                }else picker.pick(target,pos,value.getInt("clock"),current,seed,manualOnly=row==null)
             }.onFailure{toast("駅と経路を選んでください")}
         }
     }
@@ -249,14 +271,14 @@ class MainActivity : Activity() {
     }
     private fun trip(alarmOnly:Boolean=false){
         val data=RideService.snapshot?:return
-        val choices=linkedMapOf("区間・便を変更" to "pick")
+        val choices=linkedMapOf("前後の便" to "pick")
         if(!data.optBoolean("aboard")){choices["乗車した"]="aboard";if(data.optBoolean("next"))choices["次の便"]="next"}
         else{
             if(data.optBoolean("transfer")||data.optBoolean("confirm"))choices["乗り換えた"]="transfer"
             if(data.optBoolean("confirm"))choices["まだ乗っていない"]="next"
             else if(data.optBoolean("next"))choices["次の便"]="next"
         }
-        if(data.optBoolean("undo"))choices["ひとつ前に戻す"]="undo"
+        if(data.optBoolean("undo"))choices["元に戻す"]="undo"
         if(data.has("changeAt"))choices[data.optString("changeAt")+"の最低乗換時間　"+data.optInt("minimum")+"分"]="buffer"
         val modes=listOf(0,1,2,5)
         val labels=arrayOf("オフ","1駅前","2駅前","5分前")

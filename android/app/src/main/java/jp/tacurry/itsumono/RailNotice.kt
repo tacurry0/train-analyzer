@@ -87,15 +87,15 @@ object RailNotice {
         val builder=base(c,LIVE,title,body,TimeUnit.HOURS.toMillis(2)).setOngoing(true)
             .setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_NAVIGATION)
         if(!aboard){
-            builder.action("便を変更",picker(c))
+            builder.action("前後の便",picker(c))
             builder.action("乗車した",RideService.pending(c,0,"aboard"))
         }else if(transfer){
-            builder.action(if(card?.confirm!=null)"別の便" else "便を変更",picker(c))
-            builder.action("乗り換えた",RideService.pending(c,0,"transfer"))
+            builder.action("前後の便",picker(c))
+            builder.action(if(card?.confirm!=null)"乗った" else "乗り換えた",RideService.pending(c,0,"transfer"))
         }else if(card?.leg?.to!=null&&card.next==null){
-            builder.action("便を変更",picker(c))
+            builder.action("前後の便",picker(c))
             builder.action("降車アラーム",tripIntent(c,true))
-        }else builder.action("便を変更",picker(c))
+        }else builder.action("前後の便",picker(c))
         builder.setContentIntent(tripIntent(c,false))
         if(card?.confirm!=null)builder.action("未乗車",RideService.pending(c,0,"next"))
         else builder.action("終了",RideService.pending(c,0,"end"))

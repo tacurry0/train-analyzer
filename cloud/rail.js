@@ -1,5 +1,27 @@
 import {service,validPeriod} from '../dist/jc-data.js';
-const railMemo=new Map(),tableMemo=new Map();
+const railMemo=new Map(),tableMemo=new Map(),pending=new Map();
+// A single worker often serves both directions of a station simultaneously.
+// Share only parsed data, never a Response stream. Always allow retries.
+async function once(key,job){
+ if(pending.has(key))return pending.get(key);
+ const work=job();
+ pending.set(key,work);
+ try{return await work}finally{pending.delete(key)}
+}
+
+// Bounded, best-effort public observations. Only unique scheduled calls can
+// acquire a recorded delay. This is never a source of live train positions.
+const recentCalls=new Map();
+function recentCall(key,r,ts,loc,delay){
+ const prior=recentCalls.get(key);
+ if(prior&&ts-prior.historyAt>10800000)recentCalls.delete(key);
+ if(r&&loc&&r.at<=ts&&r.at>(recentCalls.get(key)?.historyAt||0)){
+  recentCalls.delete(key);
+  recentCalls.set(key,{historyAt:r.at,historyLoc:loc,...(delay==null?{}:{pastDelay:delay})});
+  if(recentCalls.size>8192)recentCalls.delete(recentCalls.keys().next().value);
+ }
+ return recentCalls.get(key);
+}
 const routeCodes={SaikyoKawagoe:'JA',JobanRapid:'JJ',Keiyo:'JE',Takasaki:'JU',Utsunomiya:'JU',SotetsuDirect:'JS'};
 export const ops={'JR-East':'JR東日本',Keio:'京王',Keikyu:'京急',Tobu:'東武',Toei:'都営',TokyoMetro:'東京メトロ',Seibu:'西武'};
 export const allowedLine=id=>/^(Keio|Keikyu|Tobu|TokyoMetro|Seibu)\.[A-Za-z0-9.]+$/.test(id)||/^Toei\.(Asakusa|Mita|Shinjuku|Oedo|Arakawa)$/.test(id)||typeof id==='string'&&/^JR-East\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(id)&&id.length<=90;
@@ -15,12 +37,14 @@ async function upstream(env,type,operator,params={},ttl=3600000){
  const cached=railMemo.get(key);
  if(cached?.until>Date.now())return cached.data;
  if(basic)url.searchParams.set('acl:consumerKey',basic); if(jr)url.searchParams.set('acl:consumerKey',env.ODPT_CHALLENGE_KEY);
+ return once('fetch:'+key,async()=>{
  const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(6500)});
  if(!res.ok)throw Error('fetch');
  const records=await res.json();
  if(!Array.isArray(records))throw Error('format');
  if(ttl){if(railMemo.size>24)railMemo.delete(railMemo.keys().next().value);railMemo.set(key,{data:records,until:Date.now()+ttl})}
  return records;
+ });
 }
 export async function getNetwork(env,op){
  const items=await upstream(env,'Railway',op);
@@ -61,6 +85,7 @@ export function reduceRuns(raw,id,day){
 async function getRuns(env,id,day){
  const key=id+day.ymd,stored=tableMemo.get(key);
  if(stored?.until>Date.now())return stored.runs;
+ return once('timetable:'+key,async()=>{
  const rail='odpt.Railway:'+id,op=id.split('.')[0];
  const criteria={railway:rail,calendar:'odpt.Calendar:'+day.cal};
  let raw=await upstream(env,'TrainTimetable',op,criteria,0);
@@ -75,6 +100,7 @@ async function getRuns(env,id,day){
  if(tableMemo.size>=6)tableMemo.delete(tableMemo.keys().next().value);
  if(runs.length)tableMemo.set(key,{runs,until:Date.now()+3600000});
  return runs;
+ });
 }
 function positionsByNumber(raw,id,ts){
  const byNo=new Map();
@@ -124,7 +150,15 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0,history=0){
   const scheduled={approx:run.approx,platform:run.stops[i][3],destinationPlatform,number,time,arrival,
    departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||''};
   // Keep past timetable calls separate from all live/alert consumers.
-  if(history&&time<day.minute&&time>=day.minute-history)past.push(scheduled);
+  const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
+  const loc=labels.has(r?.a)?labels.get(r.a)+(labels.has(r.b)?' → '+labels.get(r.b):'付近'):'';
+  const unique=number&&counts.get(number)===1;
+  const key=[day.ymd,line.id,a,time,number,run.dir,run.end].join('/');
+  const observed=unique&&history?recentCall(key,r,ts,loc,delay):null;
+  const observedTime=time+(observed?.pastDelay||0);
+  if(history&&time<day.minute&&observedTime>=day.minute-history){
+   past.push(observed?{...scheduled,...observed}:scheduled);
+  }
   let departed=false,remainingStops;
   if(r){
    const where=run.stops.findIndex(x=>x[0]===r.a);
@@ -141,9 +175,7 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0,history=0){
    }
   }
   if(time<day.minute&&(!r||!r.a))continue;
-  const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
-  const loc=labels.has(r?.a)?labels.get(r.a)+(labels.has(r.b)?' → '+labels.get(r.b):'付近'):'位置未確認';
-  (departed?inTransit:rows).push({...scheduled,remainingStops,loc,delay,seconds:r?.sec,at:r?.at,until:r?.until});
+  (departed?inTransit:rows).push({...scheduled,remainingStops,loc:loc||'位置未確認',delay,seconds:r?.sec,at:r?.at,until:r?.until});
  }
  rows.sort((x,y)=>x.time-y.time);
  // Keep later connections even when a preceding journey takes more than two hours.

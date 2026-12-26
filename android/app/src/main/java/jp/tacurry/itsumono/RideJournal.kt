@@ -59,6 +59,11 @@ internal fun mergeCalls(saved:List<JSONObject>,fresh:JSONObject,now:Long):List<J
             val previous=from.lastOrNull{it.optInt("delay",-1)>=0}
             val lag=if(live&&row.optInt("delay",-1)>=0)row.optInt("delay") else previous?.optInt("delay")
             if(lag!=null)x.put("pastDelay",lag)
+            val last=log.optJSONObject(log.length()-1)
+            val at=last?.optLong("at")?:0
+            if(at>x.optLong("historyAt")&&last!=null){
+                x.put("historyAt",at).put("historyLoc",last.optString("loc"))
+            }
             if(!live&&prev!=null&&field=="past"&&prev.optBoolean("leftStation"))x.put("leftStation",true)
             if(live&&row.optBoolean("cancelled")||!live&&prev?.optBoolean("wasCancelled")==true)x.put("wasCancelled",true)
             if(field=="inTransit")x.put("leftStation",true)
@@ -118,6 +123,7 @@ internal object RideJournal{
         if(keep.size!=all.size)store.edit().putString("archive",JSONArray(keep).toString()).apply()
         return keep
     }
+    fun discard(c:Context){db(c).edit().remove("active").apply()}
     fun finish(c:Context){
         val raw=db(c).getString("active",null)?:return
         val saved=runCatching{JSONObject(raw)}.getOrNull()?:return

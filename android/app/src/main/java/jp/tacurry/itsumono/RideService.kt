@@ -48,6 +48,7 @@ class RideService:Service(){
     private var baseline:Int?=null
     private var lastFeeds=listOf<BoardFeed>()
     private val records=mutableMapOf<Int,Departure>()
+    private var quickStart=false
     private val undo=mutableListOf<JSONObject>()
     private fun frame()=JSONObject().put("index",index).put("aboard",aboard).put("at",aboardAt)
         .put("train",selected?.record()).put("base",baseline).put("pins",JSONArray(pins))
@@ -73,7 +74,7 @@ class RideService:Service(){
         val p=plan?:return
         if(aboard)selected?.let{records[index]=it}
         RideJournal.save(this,JSONObject().put("ts",now).put("plan",p.encode()).put("frame",frame())
-            .put("state",state).put("undo",JSONArray(undo)))
+            .put("state",state).put("quickStart",quickStart).put("undo",JSONArray(undo)))
     }
     private fun choose(intent:Intent,now:Long){
         val p=plan?:return
@@ -82,7 +83,7 @@ class RideService:Service(){
         val t=runCatching{JSONObject(intent.getStringExtra("train")!!).departure()}.getOrNull()?:return
         if(t.cancelled||t.time !in 180..1619||t.depart<minute(now)-180)return
         if(selected!=null)checkpoint()
-        if(aboard&&pos==index+1&&!intent.getBooleanExtra("boarded",false)&&t.depart>minute(now)){
+        if(aboard&&pos==index+1&&!intent.getBooleanExtra("boarded",false)&&t.depart>=minute(now)){
             link=RideLink(listOf(t)+link.options.filter{it.depart>t.depart})
             pins=List(p.legs.size){i->if(i==pos)t.key else pins.getOrNull(i).orEmpty()}
             baseline=null
@@ -126,6 +127,7 @@ class RideService:Service(){
             if(previous==null||!RailNotice.allowed(this,RailNotice.LIVE)){stopSelf();return START_NOT_STICKY}
             plan=previous
             state=saved.optJSONObject("state")?:JSONObject()
+            quickStart=saved.optBoolean("quickStart")
             undo.clear();undo.addAll(saved.optJSONArray("undo")?.objects().orEmpty())
             applyFrame(saved.getJSONObject("frame"),now)
             ready=now;running=true;activePlan=previous.id.takeIf{it>0}
@@ -174,7 +176,8 @@ class RideService:Service(){
             startForeground(RailNotice.LIVE_ID,RailNotice.live(this,title,"発車時刻を確認中…",false,false,""))
             if(p.id>0)RailNotice.manager(this).cancel(p.id*10)
             ui.postDelayed(finish,180*MINUTE)
-            if(intent.hasExtra("train"))choose(intent,now)
+            quickStart=intent.hasExtra("train")
+            if(quickStart)choose(intent,now)
             persist(now)
             request()
             return START_STICKY
@@ -199,13 +202,14 @@ class RideService:Service(){
             }
             "next"->{
                 if(aboard&&selected!=null&&!link.unavailable){
+                    checkpoint()
                     link=if(link.confirm!=null)link.copy(confirm=null,missed=null) else link.advance()
                     estimate(p,selected!!,now)
                     show(now)
                 }else if(!aboard){
                     val next=options.dropWhile{it.key!=selected?.key}.drop(1).firstOrNull()
                     if(next!=null){
-                        impact=null;selected=next;resetLink();baseline=null;pins=emptyList();missing=0
+                        checkpoint();impact=null;selected=next;resetLink();baseline=null;pins=emptyList();missing=0
                         show(now)
                     }else update("次の便を確認できません",selected?.summary()?:"発車時刻を確認中…")
                 }
@@ -231,6 +235,11 @@ class RideService:Service(){
                 request()
             }
             "undo"->{
+                if(undo.isEmpty()&&quickStart){
+                    RideJournal.discard(this)
+                    end()
+                    return START_NOT_STICKY
+                }
                 if(undo.isNotEmpty()){
                     applyFrame(undo.removeAt(undo.lastIndex),now)
                     ready=now
@@ -390,7 +399,7 @@ class RideService:Service(){
                 .put("estimate",c.estimated).put("viaEstimate",!c.train.delayKnown||c.train.estimated)
         }
         persist(System.currentTimeMillis())
-        info.put("undo",undo.isNotEmpty())
+        info.put("undo",undo.isNotEmpty()||quickStart)
         if(p!=null)info.optJSONArray("legs")?.objects()?.forEachIndexed{i,leg->
             records[i]?.let{leg.put("taken",it.timeText()+"　"+it.destination())}
         }

@@ -30,9 +30,60 @@ internal class RidePicker(private val a:MainActivity){
         val f=saved.getJSONObject("frame")
         val i=f.optInt("index")
         val focus=pos?:if(f.optBoolean("aboard")&&i<plan.legs.lastIndex)i+1 else i
-        pick(plan,focus,minute(System.currentTimeMillis()),saved)
+        val now=System.currentTimeMillis()
+        val leg=plan.legs.getOrNull(focus)?:return
+        val target=when(focus){
+            i->f.optJSONObject("train")
+            i+1->f.optJSONObject("confirm")?:f.optJSONArray("choices")?.optJSONObject(0)
+            else->f.optJSONObject("rides")?.optJSONObject(focus.toString())
+        }?.departure()
+        val min=AlertStore.prefs(a).getInt("transfer:"+leg.station,plan.transfer)
+        val after=if(focus==i+1&&f.optBoolean("aboard"))f.optJSONObject("train")?.departure()?.arrival?.plus(min) else null
+        val candidates=RideJournal.candidates(a,leg,now).toMutableList()
+        for(t in listOfNotNull(target)+f.optJSONArray("choices")?.objects().orEmpty().filter{focus==i+1}.map{it.departure()}){
+            if(!t.cancelled&&t.depart>=minute(now)-180&&candidates.none{it.first.key==t.key})
+                candidates.add(t.onBoardAt(now) to JSONObject())
+        }
+        val trains=candidates.sortedBy{it.first.depart}
+        val rows=org.json.JSONArray()
+        trains.forEachIndexed{j,(t,x)->
+            val past=t.depart<minute(now)||x.optBoolean("leftStation")||t.key==target?.key&&focus==i+1&&f.has("confirm")
+            rows.put(t.record().put("index",j).put("past",past).put("selected",t.key==target?.key)
+                .put("blocked",!past&&after!=null&&t.depart<after)
+                .put("recorded",x.has("pastDelay")).put("historyLoc",x.optString("historyLoc"))
+                .put("historyAt",x.optLong("historyAt")))
+        }
+        val data=JSONObject().put("title",leg.station+"駅").put("subtitle",leg.line.name+"　"+leg.legTitle())
+            .put("rows",rows).put("clock",minute(now))
+        a.showChoices(data){idx->
+            if(idx<0)pick(plan,focus,minute(System.currentTimeMillis()),saved,manualOnly=true)
+            else if(rideDay(now)==rideDay(System.currentTimeMillis())&&idx in trains.indices){
+                val t=trains[idx].first
+                val past=rows.getJSONObject(idx).getBoolean("past")
+                if(!past&&t.depart<minute(System.currentTimeMillis()))active(focus)
+                else selectTrain(plan,focus,saved,t,past)
+            }
+        }
     }
-    fun pick(plan:AlertPlan,start:Int,time:Int,saved:JSONObject?=null,seed:Departure?=null){
+    fun selectTrain(plan:AlertPlan,pos:Int,saved:JSONObject?,t:Departure,boarded:Boolean){
+        val now=System.currentTimeMillis()
+        val live=RideJournal.active(a)
+        if(saved!=null&&(live?.optString("plan")!=saved.optString("plan")||
+            live.getJSONObject("frame").optInt("index")!=saved.getJSONObject("frame").optInt("index")))
+            return toast("案内が変わりました。もう一度選んでください")
+        if(t.cancelled||t.depart<minute(now)-180||boarded&&t.depart>minute(now))return toast("時刻を確認してください")
+        fun send(){
+            val intent=Intent(a,RideService::class.java).setAction(if(saved==null)"start" else "choose")
+                .putExtra("leg",pos).putExtra("train",t.record().toString()).putExtra("boarded",boarded)
+            if(saved==null)intent.putExtra("plan",plan.encode())
+            a.beginRide(intent)
+        }
+        if(saved==null&&live!=null)AlertDialog.Builder(a).setTitle("案内を切り替えますか？")
+            .setMessage("現在の案内は移動履歴に残ります。").setPositiveButton("切り替える"){_,_->send()}
+            .setNegativeButton("戻る",null).show()
+        else send()
+    }
+    @JvmOverloads fun pick(plan:AlertPlan,start:Int,time:Int,saved:JSONObject?=null,seed:Departure?=null,manualOnly:Boolean=false){
         val f=saved?.getJSONObject("frame")
         var pos=start.coerceIn(plan.legs.indices)
         var clock=time
@@ -40,29 +91,12 @@ internal class RidePicker(private val a:MainActivity){
         val tabs=LinearLayout(a)
         val list=column()
         val scroll=ScrollView(a).apply{addView(list)}
-        val dialog=AlertDialog.Builder(a).setTitle(if(saved!=null)"便を変更" else "乗った電車を選択")
+        val dialog=AlertDialog.Builder(a).setTitle("前後の便")
             .setView(main).setNegativeButton("閉じる",null).create()
         fun taken(i:Int)=f?.optJSONObject("rides")?.optJSONObject(i.toString())?.departure()
         fun submit(t:Departure,boarded:Boolean){
-            val current=RideJournal.active(a)
-            if(saved!=null&&current?.optString("plan")!=saved.optString("plan"))return toast("案内が変わりました。もう一度選んでください")
-            val msg=buildList{
-                add(plan.legs[pos].legTitle())
-                add(t.timeText()+" 発　"+t.destination())
-                if(saved!=null&&pos<f!!.optInt("index"))add("ここから先の乗車記録を取り消して再計算します。")
-                if(saved==null&&current!=null)add("現在の案内は履歴に保存します。")
-                val before=taken(pos-1)
-                if(before?.arrival!=null&&t.depart<before.arrival+AlertStore.prefs(a).getInt("transfer:"+plan.legs[pos].station,plan.transfer))
-                    add("前の便からの乗換時間が設定より短くなります。")
-            }
-            AlertDialog.Builder(a).setTitle(if(boarded)"この電車に乗りましたか？" else "この便に変更しますか？")
-                .setMessage(msg.joinToString("\n")).setNegativeButton("戻る",null)
-                .setPositiveButton(if(boarded)"乗車した" else "この便を選ぶ"){_,_->
-                    val i=Intent(a,RideService::class.java).setAction(if(saved==null)"start" else "choose")
-                        .putExtra("leg",pos).putExtra("train",t.record().toString()).putExtra("boarded",boarded)
-                    if(saved==null)i.putExtra("plan",plan.encode())
-                    a.beginRide(i);dialog.dismiss()
-                }.show()
+            dialog.dismiss()
+            selectTrain(plan,pos,saved,t,boarded)
         }
         fun chooseTime(initial:Int,done:(Int)->Unit){
             TimePickerDialog(a,{_,h,m->done((if(h<3)h+24 else h)*60+m)},initial/60%24,initial%60,true).show()
@@ -82,6 +116,7 @@ internal class RidePicker(private val a:MainActivity){
                 }
             }
         }
+        if(manualOnly){manual();return}
         val tools=LinearLayout(a)
         val timeButton=button(""){}
         tools.addView(timeButton,LinearLayout.LayoutParams(0,-2,1f))
@@ -94,6 +129,7 @@ internal class RidePicker(private val a:MainActivity){
         val title=label("",15)
         main.addView(title,0)
         var token=0
+        var choicesEmpty=false
         fun display(){
             val leg=plan.legs[pos]
             val now=System.currentTimeMillis()
@@ -110,7 +146,8 @@ internal class RidePicker(private val a:MainActivity){
             title.text=leg.line.name+"　"+leg.legTitle()
             timeButton.text=hm(clock)+" 頃　変更"
             list.removeAllViews()
-            if(choices.isEmpty())list.addView(label("記録がないときは発車時刻を手入力できます。"))
+            choicesEmpty=choices.isEmpty()
+            if(choicesEmpty)list.addView(label("記録がないときは発車時刻を手入力できます。"))
             val minimum=AlertStore.prefs(a).getInt("transfer:"+leg.station,plan.transfer)
             val suggestion=previous?.arrival?.let{arrival->choices.lastOrNull{it.first.depart in (arrival+minimum)..current&&
                 it.first.validUntil>now&&it.first.validLocation()&&it.first.arrival?.let{end->end>=current}==true}?.first}
@@ -165,7 +202,7 @@ internal class RidePicker(private val a:MainActivity){
             display()
             thread{
                 runCatching{AlertData.fetch(plan.copy(legs=listOf(leg),type=AlertKind.BOARD),true,a.applicationContext)}
-                a.runOnUiThread{if(dialog.isShowing&&token==tag&&scroll.scrollY==0)display()}
+                a.runOnUiThread{if(dialog.isShowing&&token==tag&&choicesEmpty)display()}
             }
         }
         for((idx,leg)in plan.legs.withIndex()){
@@ -191,7 +228,7 @@ internal class RidePicker(private val a:MainActivity){
                 l.legTitle()+"\n"+(t?.let{it.timeText()+"発　"+it.arrivalLabel()}?:"乗車未確認")
             }
             val detail=AlertDialog.Builder(a).setTitle(p.title).setMessage(rows.joinToString("\n\n")).setNegativeButton("閉じる",null)
-            if(x===active)detail.setPositiveButton("便を変更"){_,_->this@RidePicker.active()}
+            if(x===active)detail.setPositiveButton("前後の便"){_,_->this@RidePicker.active()}
             else if(active==null&&rideDay(x.getLong("ts"))==rideDay(System.currentTimeMillis())&&System.currentTimeMillis()-x.getLong("ts")<180*MINUTE)
                 detail.setPositiveButton("案内を再開"){_,_->RideJournal.reopen(a,x);a.beginRide(Intent(a,RideService::class.java).setAction("resume"))}
             detail.show()

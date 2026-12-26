@@ -44,6 +44,17 @@ class RideLinkTest{
         assertEquals(after,s.target)
         assertNull(rideLink(b,BoardFeed(listOf(after)),first,link,3,later,false,null).confirm)
     }
+    @Test fun missedTapSurvivesRefresh(){
+        val later=now+25*MINUTE
+        val result=rideLink(b,BoardFeed(emptyList()),first,link,3,later,true,null)
+        assertEquals(659,result.confirm?.depart)
+        val refreshed=rideLink(b,BoardFeed(listOf(after)),first,result,3,later+MINUTE,true,null)
+        assertEquals(659,refreshed.confirm?.depart)
+        assertFalse(refreshed.confirm!!.delayKnown)
+        assertEquals(659,rideLink(b,BoardFeed(listOf(next)),first,result,3,later,true,null).confirm?.depart)
+        val cancelled=next.copy(cancelled=true,validUntil=later+MINUTE)
+        assertNull(rideLink(b,BoardFeed(listOf(cancelled)),first,result,3,later,true,null).confirm)
+    }
     @Test fun noFalseLive(){
         val x=rideLink(b,BoardFeed(emptyList(),failed=true),first,link,3,now,true,null)
         val card=RideCard(a,first,true,b,next,null,now,false,x)
