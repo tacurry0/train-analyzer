@@ -99,6 +99,134 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             if(t.cancelled)red else if(t.delayed)yellow else if(t.delayKnown)white else gray)
         text(t.destination(),264f,y,w-274f,row,17f,white,true,1)
     }
+    // Logical width is always 360. The OS supplies the notification header and actions.
+    internal fun ride(r:RideCard,compact:Boolean){
+        val c=r.leg
+        val t=r.train
+        g.clipPath(Path().apply{addRoundRect(RectF(0f,0f,w,h),12f,12f,Path.Direction.CW)})
+        box(0f,0f,w,h,black)
+        val head=if(compact)48f else 36f
+        if(!compact)box(0f,0f,w,head,0xff202d3b.toInt())
+        val s=if(compact)26f else 23f
+        box(11f,(head-s)/2,s,s,color,4f)
+        box(14f,(head-s)/2+3,s-6,s-6,white,2f)
+        text(c.line.code,15f,0f,s-8,head,13f,black)
+        val name=if(!compact&&!r.aboard)r.station+"駅" else r.station
+        if(compact)text(name,44f,0f,71f,head,19f,white,true,-1)
+        else{
+            val heading=if(r.aboard)c.line.name else name
+            val span=min(135f,heading.length*17f)
+            text(heading,42f,0f,span,head,16.5f,white,true,-1)
+            text(if(r.aboard)t.destination() else c.line.name,54f+span,0f,192f-span,head,14f,gray,true,-1)
+            text(r.status,252f,0f,95f,head,17f,if(r.offline||t.delayed)yellow else mint,true,1)
+        }
+        val y=if(compact)0f else head
+        val row=48f
+        val left=if(compact)116f else 12f
+        val right=if(compact)270f else 250f
+        val time=r.time
+        if(!compact)text(if(r.aboard)r.station else t.kind,left,y,if(t.delayed)82f else 102f,row,
+            if(r.aboard)22f else 19f,if(r.aboard)white else accent,true,-1)
+        val x=if(compact)172f else 150f
+        val width=if(compact)75f else 80f
+        if(t.cancelled)text("運休",x-20f,y,width+22f,row,23f,red)
+        else if(time!=null){
+            when{
+                t.delayed->text(hm(time-t.delayMinutes)+" →",x-55f,y,52f,row,13f,gray)
+                r.approx->text("≈",x-21f,y,17f,row,17f,gray)
+                else->status(x-13f,y+row/2,6.6f,t)
+            }
+            text(hm(time),x,y,width,row,if(compact)26f else 29f,if(t.delayed)yellow else white)
+            text(r.suffix,x+width+4f,y+4f,15f,row,15f,gray)
+        }else text("乗車中",x-24f,y,width+34f,row,18f,mint)
+        text(r.action,right,y,w-right-12f,row,if(compact)17f else 21f,if(r.aboard)mint else white,true,1)
+        if(compact)return
+        r.track?.let{
+            box(12f,84f,w-24f,1f,rule)
+            drawTrack(it,r.location,85f,42f)
+        }
+        if(!r.showFooter)return
+        val top=h-54f
+        box(0f,top,w,54f,0xff15212d.toInt())
+        box(0f,top,w,1f,rule)
+        val n=r.next
+        if(n!=null){
+            val bound=if(r.showFinal)210f else w
+            val next=r.change
+            val cap="乗換　"+r.transferName
+            val a=if(r.aboard)null else t.arrival
+            val dest=next?.destination().orEmpty()
+            val d=min(78f,dest.length*13f)
+            text(cap,12f,top+3f,bound-30f-d,21f,14f,mint,true,-1)
+            text(dest,bound-12f-d,top+3f,d,21f,13f,gray,true,1)
+            val tight=next!=null&&t.arrival!=null&&next.depart-t.arrival<=4
+            val x2=if(a==null)12f else 113f
+            if(a!=null)text((if(t.estimated)"≈ " else "")+hm(a)+"着 →",12f,top+22f,94f,28f,16f,gray,true,-1)
+            if(next!=null)text(hm(next.depart)+"発",x2,top+22f,bound-x2-12f,28f,19f,
+                if(tight||next.delayed)yellow else white,true,-1)
+            else text("接続未確認",x2,top+22f,bound-x2-12f,28f,15f,gray,true,-1)
+            if(!r.showFinal)return
+            box(bound,top+9f,1f,36f,rule)
+        }
+        val eta=r.eta?:return
+        val changed=r.originalEta!=null&&r.originalEta!=eta
+        val label=if(r.estimated)"到着見込" else "到着"
+        if(n==null){
+            text(r.etaLabel,12f,top,118f,54f,19f,white,true,-1)
+            if(changed)text(hm(r.originalEta!!)+" →",133f,top,86f,54f,16f,gray,true,1)
+            text((if(r.estimated)"≈ " else "")+hm(eta)+"着",222f,top,125f,54f,24f,if(changed)yellow else white,true,1)
+        }else{
+            text(r.etaLabel,223f,top+3f,67f,21f,14f,white,true,-1)
+            text(label,291f,top+3f,56f,21f,12f,gray,true,1)
+            if(changed)text(hm(r.originalEta!!)+" →",223f,top+22f,57f,28f,13f,gray,true,-1)
+            text(hm(eta),if(changed)284f else 223f,top+22f,if(changed)63f else 124f,28f,21f,
+                if(changed)yellow else white,true,if(changed)1 else -1)
+        }
+    }
+    internal fun morning(r:MorningReport,compact:Boolean){
+        val c=r.plan.first
+        val tone=when{
+            r.risk->red
+            r.kind in listOf("normal","recovery")->mint
+            r.kind=="missing"->gray
+            else->yellow
+        }
+        g.clipPath(Path().apply{addRoundRect(RectF(0f,0f,w,h),12f,12f,Path.Direction.CW)})
+        box(0f,0f,w,h,black)
+        val head=if(compact)48f else 34f
+        box(0f,0f,w,head,0xff202d3b.toInt())
+        box(10f,head/2-11f,22f,22f,color,4f)
+        box(13f,head/2-8f,16f,16f,white,2f)
+        text(c.line.code,14f,0f,14f,head,12f,black)
+        if(compact){
+            text(c.station,40f,0f,66f,head,17f,white,true,-1)
+            text(r.heading,113f,0f,235f,head,19f,tone,true,1)
+            return
+        }
+        text(c.station+"駅　"+c.line.name,40f,0f,214f,head,15f,white,true,-1)
+        text(if(r.projected)"先行便から試算" else r.trend,258f,0f,90f,head,12f,tone,true,1)
+        text(r.heading,12f,35f,336f,34f,21f,tone,true,-1)
+        text(r.delayText,12f,69f,209f,22f,15f,white,true,-1)
+        text(r.detail,12f,91f,209f,20f,13f,gray,true,-1)
+        val v=r.values
+        if(v.size>1){
+            val high=max(4,v.max())
+            val step=105f/(v.size-1)
+            fun y(i:Int)=104f-30f*v[i]/high
+            box(237f,104f,105f,.8f,rule)
+            for(i in 1..v.lastIndex){
+                stroke(tone,2f)
+                g.drawLine(237f+(i-1)*step,y(i-1),237f+i*step,y(i),paint)
+            }
+            paint.style=Paint.Style.FILL
+            v.indices.forEach{g.drawCircle(237f+it*step,y(it),3f,paint)}
+        }
+        if(r.data.has("arrival")||r.better!=null){
+            box(0f,116f,w,h-116f,0xff15212d.toInt())
+            text(r.summary,12f,117f,336f,28f,15f,white,true,-1)
+            r.better?.let{text(it,12f,144f,336f,27f,17f,mint,true,-1)}
+        }
+    }
     fun draw(){
         val u=unit
         val c=config

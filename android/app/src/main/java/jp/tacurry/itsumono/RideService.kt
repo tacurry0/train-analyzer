@@ -16,6 +16,14 @@ class RideService:Service(){
         fun pending(c:Context,id:Int,cmd:String,firstKey:String="")=PendingIntent.getForegroundService(c,if(firstKey.isBlank())id else -id,
             Intent(c,RideService::class.java).setAction(cmd).putExtra("id",id).putExtra("pick",firstKey),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        internal fun suggested(c:Context,r:MorningReport,expires:Long):PendingIntent{
+            val p=r.plan
+            val i=Intent(c,RideService::class.java).setAction("start").putExtra("id",p.id)
+                .putExtra("expires",expires).putExtra("version",p.version).putExtra("alternate",r.alternative)
+                .putStringArrayListExtra("pins",ArrayList(r.suggestion!!.getJSONArray("pins").strings()))
+            return PendingIntent.getForegroundService(c,30000000+p.id,i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
         fun start(c:Context,p:AlertPlan,pins:List<String> = emptyList()){
             c.startForegroundService(Intent(c,RideService::class.java).setAction("start").putExtra("plan",p.encode())
                 .putStringArrayListExtra("pins",ArrayList(pins)))
@@ -49,11 +57,31 @@ class RideService:Service(){
             if(p==null||!RailNotice.allowed(this,RailNotice.LIVE)){end();return START_NOT_STICKY}
             generation++
             ui.removeCallbacksAndMessages(null)
-            val resolved=AlertStore.resolve(this,p,now)
+            val suggestion=intent.hasExtra("expires")
+            if(suggestion&&(intent.getLongExtra("expires",0)<now||intent.getLongExtra("version",0)!=p.version)){
+                end();return START_NOT_STICKY
+            }
+            val resolved=if(suggestion&&intent.getBooleanExtra("alternate",false)&&p.morning.alt.isNotEmpty())
+                p.copy(legs=p.morning.alt,widget=0,route=true) else AlertStore.resolve(this,p,now)
             plan=resolved
             pins=intent.getStringArrayListExtra("pins")?:listOf(intent.getStringExtra("pick")?:"")
             index=0;ready=now+resolved.first.walk*MINUTE
             impact=null;options=emptyList();selected=null;connecting=null;aboard=false;missing=0;state=JSONObject()
+            // Once this commute has started, stop suggesting when to leave home.
+            // Include journeys started from the route screen (they have no saved plan id).
+            synchronized(AlertStore){
+                for(watch in AlertStore.all(this).filter{it.type==AlertKind.MORNING}){
+                    val window=watch.inWindow(now)?:continue
+                    val first=AlertStore.resolve(this,watch,now).first
+                    if(watch.id!=p.id&&(first.line.id!=resolved.first.line.id||
+                        first.station!=resolved.first.station||first.dir!=resolved.first.dir))continue
+                    val saved=AlertStore.state(this,watch,window)
+                    saved.put("departed",true).put("status","追跡に切り替えました").put("checked",now)
+                    AlertStore.storeState(this,watch,saved)
+                    RailNotice.manager(this).cancel(watch.id*10)
+                    AlertTimer.schedule(this,watch,true)
+                }
+            }
             activePlan=p.id.takeIf{it>0}
             activePlan?.let{p.inWindow(now)?.let{begin->state=AlertStore.state(this,p,begin)}}
             running=true
@@ -101,7 +129,7 @@ class RideService:Service(){
         val c=p.legs[index]
         val now=System.currentTimeMillis()
         val walk=if(pos==0&&!aboard)((ready/MINUTE-now/MINUTE).toInt().coerceIn(0,60)) else 0
-        val query=p.copy(legs=listOf(c.copy(walk=walk,ready=0))+p.legs.drop(pos+1))
+        val query=p.copy(type=AlertKind.BOARD,legs=listOf(c.copy(walk=walk,ready=0))+p.legs.drop(pos+1))
         io.execute{
             if(token!=generation)return@execute
             val boards=runCatching{AlertData.fetch(query,aboard)}.getOrNull()
@@ -155,21 +183,21 @@ class RideService:Service(){
         }
         missing=0
         val delay=changeFor(t,p.threshold,state)
+        if(feeds.getOrNull(1)?.failed==true)connecting=null
         if(index<p.legs.lastIndex && feeds.size>1 && !feeds[1].failed){
             val next=feeds[1]
             val planned=connecting?:next.rows.firstOrNull{it.key==pins.getOrNull(index+1)}
             val pair=p.copy(legs=p.legs.drop(index).take(2))
             val link=chooseLink(pair,feeds,0,t,planned,now)
             connecting=link?.target
-            if(link!=null){
-                if(link.warning!=null&&state.optString("miss:$index")!=planned?.key){
-                    alarm(link.warning)
-                    state.put("miss:$index",planned?.key)
-                }
+            // The updated connection is already shown on the ongoing card.
+            if(link?.warning!=null&&connecting==null&&state.optString("miss:$index")!=planned?.key){
+                alarm(NoticeEvent("接続できる便を確認できません",link.warning.body,true))
+                state.put("miss:$index",planned?.key)
             }
         }
         impact=tripImpact(p.copy(legs=p.legs.drop(index)),feeds,t,now,connecting)
-        val arrival=impactChange(impact,t.key,state)
+        val arrival=impactChange(impact,t.key,state,p.morning.deadline.takeIf{p.type==AlertKind.MORNING})
         when{
             delay?.important==true->alarm(delay)
             arrival!=null->alarm(arrival)
@@ -185,33 +213,12 @@ class RideService:Service(){
         val p=plan?:return
         val t=selected?:return
         val c=p.legs[index]
-        val gap=t.depart-minute(now)
-        val loc=if(t.validUntil>now&&t.validLocation())t.loc else ""
-        val title=when{
-            aboard&&c.to!=null&&t.arrival!=null->c.destination()+"　"+(if(t.estimated||!t.delayKnown)"≈ " else "")+hm(t.arrival)+" 着"
-            aboard->c.boardTitle()
-            else->c.station+"駅　"+t.timeText()+" 発"
-        }
-        val eta=t.arrival
+        val card=RideCard(c,t,aboard,p.legs.getOrNull(index+1),connecting,impact,now,offline)
+        val loc=card.location
+        val eta=card.train.arrival
         val until=eta?.minus(minute(now))
-        val text=buildList{
-            if(!aboard){
-                add(t.kind+"　"+t.destination())
-                add(if(gap<=0)"まもなく発車" else "発車まで ${gap}分")
-                if(loc.isNotEmpty())add(loc)
-            }else{
-                if(c.to!=null&&eta!=null)add(c.line.name+"　"+t.destination())
-                else add(t.kind+"　"+t.destination()+"　乗車中")
-                if(loc.isNotEmpty())add(loc)
-                if(c.to==null&&loc.isEmpty())add("降車駅は経路から指定できます")
-            }
-            if(!offline&&(!aboard||index<p.legs.lastIndex))impact?.let{add(it.label())}
-            if(offline)add("運行情報を再確認中")
-            if(index<p.legs.lastIndex&&!offline)connecting?.let{
-                add(p.legs[index+1].station+"　"+it.timeText()+" 発　"+it.destination())
-            }
-        }.joinToString("\n")
-        update(title,text,if(!aboard)hm(t.depart) else eta?.let{hm(it)}?:"乗車中",if(aboard&&!offline)journeyProgress(c,t,now) else null)
+        update(card.title,card.body,card.time?.let{hm(it)}?:"乗車中",
+            if(aboard&&!offline)journeyProgress(c,t,now) else null,card)
         if(aboard){
             val transfer=index<p.legs.lastIndex
             if(!state.optBoolean("arrive:$index")&&alightDue(p.alight,c,t,now)){
@@ -232,8 +239,8 @@ class RideService:Service(){
             if(c.to==null&&now-aboardAt>=30*MINUTE)end()
         }
     }
-    private fun update(title:String,body:String,chip:String="",progress:Int?=null){
-        val n=RailNotice.live(this,title,body,aboard,connecting!=null,chip,progress)
+    private fun update(title:String,body:String,chip:String="",progress:Int?=null,card:RideCard?=null){
+        val n=RailNotice.live(this,title,body,aboard,connecting!=null,chip,progress,card)
         RailNotice.manager(this).notify(RailNotice.LIVE_ID,n)
     }
     private fun end(){

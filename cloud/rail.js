@@ -212,8 +212,8 @@ export async function stationBoard(req,env){
  if(!allowedLine(line)||!/^\d{1,3}$/.test(q.get('from'))||![1,-1].includes(dir))return railJson({error:'station'},400);
  try{
   const b=await boardFor(env,line,from,null,dir);
-  const {ts,scheduled,unavailable,rows,count,message}=b;
-  return railJson({ts,scheduled,unavailable,rows,count,message});
+  const {ts,scheduled,unavailable,rows,inTransit,count,message}=b;
+  return railJson({ts,scheduled,unavailable,rows,inTransit,count,message});
  }catch(e){return railJson({error:'station'},e.status||502)}
 }
 export async function trainStops(req,env){

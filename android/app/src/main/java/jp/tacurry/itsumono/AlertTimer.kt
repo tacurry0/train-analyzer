@@ -37,7 +37,7 @@ object AlertTimer{
         val state=window?.let{AlertStore.state(c,p,it)}
         var target=p.next(now)
         var punctual=true
-        if(window!=null && state!=null){
+        if(window!=null && state!=null&&!state.optBoolean("departed")){
             val end=window+p.duration*MINUTE
             val check=when{
                 !following&&state.optLong("checked")==0L->now+1500
@@ -74,6 +74,7 @@ class AlertReceiver:BroadcastReceiver(){
                     val whenDone=System.currentTimeMillis()
                     if(!manual && p.inWindow(whenDone)!=begin)return
                     val state=AlertStore.state(c,p,begin)
+                    if(!manual&&state.optBoolean("departed"))return
                     render(c,plan,data,begin,state,whenDone,manual)
                     if(!manual)AlertStore.storeState(c,p,state)
                 }
@@ -84,6 +85,21 @@ class AlertReceiver:BroadcastReceiver(){
             val rows=eligible(p.first,feed,now)
             state.put("checked",now).remove("later")
             val end=begin+p.duration*MINUTE
+            if(p.type==AlertKind.MORNING){
+                val info=MorningCheck.assess(p,data,now,state)
+                if(!manual)AlertStore.compare(c,p,info,now)
+                val kind=MorningCheck.decide(p,info,state)
+                val observed=info.series().isNotEmpty()||info.optBoolean("known")
+                val report=MorningReport(p,info,kind?:when{
+                    !observed->"missing"
+                    info.optInt("lag")>=p.threshold||info.series().count{it>=p.threshold}>=2->"delay"
+                    else->"normal"
+                })
+                state.put("status",if(kind!=null)report.heading else if(observed)report.delayText else "遅れ未確認")
+                if(info.has("typical"))state.put("status",state.getString("status")+"　平常 "+info.getInt("typical")+"分")
+                if(manual||kind!=null)RailNotice.morning(c,report,if(manual)now+3*MINUTE else end)
+                return
+            }
             val first=if(p.type==AlertKind.LEAVE&&!manual)p.leaveTarget(begin,feed,now) else rows.firstOrNull()
             val heading=p.first.boardTitle()
             val lateNotice=p.type==AlertKind.LEAVE && !manual && first!=null && p.leaveDue(begin,first)>now+1000
@@ -123,7 +139,7 @@ class AlertReceiver:BroadcastReceiver(){
             val impact=first?.let{tripImpact(p,data,it,now)}
             val changed=if(first!=null&&p.type!=AlertKind.WATCH)impactChange(impact,first.key,state) else null
             val event=events.firstOrNull{it.important}?:changed?:order?:events.firstOrNull{
-                p.type==AlertKind.WATCH||impact==null||it.train?.key!=first?.key
+                p.type==AlertKind.WATCH||impact==null||it.train?.key!=first?.key||(!p.route&&it.train!=null)
             }
             if(event!=null){
                 val channel=when{event.important->RailNotice.RISK;event.title.contains("定刻")->RailNotice.BOARD;else->RailNotice.DELAY}
@@ -136,7 +152,7 @@ class AlertReceiver:BroadcastReceiver(){
                     val saved=state.optString("connecting:$index")
                     val prev=data[index+1].rows.firstOrNull{it.key==saved}
                     val link=chooseLink(p,data,index,from?:break,prev,now)?:break
-                    if(link.warning!=null&&state.optString("warned:$index")!=saved){
+                    if(link.warning!=null&&link.target==null&&state.optString("warned:$index")!=saved){
                         RailNotice.event(c,p.id*10+2,link.warning)
                         state.put("warned:$index",saved)
                     }

@@ -28,7 +28,7 @@ object AlertStore {
         CloudAlerts.sync(c)
     }
     @Synchronized fun remove(c:Context,id:Int){
-        prefs(c).edit().remove("plan:$id").remove("state:$id").apply()
+        prefs(c).edit().remove("typical:$id").remove("plan:$id").remove("state:$id").apply()
         AlertTimer.cancel(c,id)
         RailNotice.cancel(c,id)
         CloudAlerts.sync(c)
@@ -44,6 +44,23 @@ object AlertStore {
         store.edit().putString("history",JSONArray(listOf(entry)+recent).toString()).putLong("lastPost",now).apply()
     }
     fun history(c:Context)=runCatching { JSONArray(prefs(c).getString("history","[]")).objects() }.getOrDefault(emptyList())
+    // Only daily averages are retained on this device, never a long-term train trace.
+    fun compare(c:Context,p:AlertPlan,s:JSONObject,now:Long){
+        val series=s.series()
+        if(series.size<3)return
+        val db=prefs(c)
+        val key="typical:"+p.id
+        val stamp=japan(now)
+        val today=stamp.toLocalDate().toEpochDay()
+        val bucket=listOf(p.first.line.id,p.first.from,p.first.dir,stamp.dayOfWeek.value,stamp.hour).joinToString("/")
+        val entries=JSONArray(db.getString(key,"[]")).objects().filter{today-it.getLong("day") in 0L..56L}.toMutableList()
+        val past=entries.filter{it.getString("bucket")==bucket&&it.getLong("day")<today}
+        if(past.size>=3)s.put("typical",past.map{it.getDouble("sum")/it.getInt("count")}.average().toInt())
+        val row=entries.find{it.getString("bucket")==bucket&&it.getLong("day")==today}
+            ?:JSONObject().put("bucket",bucket).put("day",today).also{entries.add(it)}
+        row.put("count",row.optInt("count")+1).put("sum",row.optDouble("sum",0.0)+series.average())
+        db.edit().putString(key,JSONArray(entries).toString()).apply()
+    }
     fun state(c:Context,p:AlertPlan,begin:Long):JSONObject{
         val o=runCatching { JSONObject(prefs(c).getString("state:${p.id}",null)?:"{}") }.getOrElse{JSONObject()}
         return if(o.optLong("begin")==begin)o else JSONObject().put("begin",begin)

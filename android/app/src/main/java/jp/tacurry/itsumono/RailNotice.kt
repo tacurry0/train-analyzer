@@ -77,7 +77,7 @@ object RailNotice {
     private fun Notification.Builder.action(label:String,intent:PendingIntent):Notification.Builder=
         addAction(Notification.Action.Builder(null,label,intent).build())
 
-    @JvmOverloads fun live(c:Context,title:String,body:String,aboard:Boolean,transfer:Boolean,chip:String,progress:Int?=null):Notification{
+    @JvmOverloads fun live(c:Context,title:String,body:String,aboard:Boolean,transfer:Boolean,chip:String,progress:Int?=null,card:RideCard?=null):Notification{
         val builder=base(c,LIVE,title,body,TimeUnit.HOURS.toMillis(2)).setOngoing(true)
             .setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_NAVIGATION)
         if(!aboard){
@@ -86,6 +86,11 @@ object RailNotice {
         }else if(transfer)builder.action("乗り換えた",RideService.pending(c,0,"transfer"))
         else builder.action("更新",RideService.pending(c,0,"refresh"))
         builder.action("終了",RideService.pending(c,0,"end"))
+        // Android promotion requires a system template. Never attach custom views to it.
+        if(card!=null&&!AlertStore.prefs(c).getBoolean("nativeRide",false)){
+            NoticeLayout.ride(c,builder,card)
+            return builder.build()
+        }
         if(progress!=null)NoticeLayout.progress(c,builder,progress,body.replace("\n","　"))
         if(Build.VERSION.SDK_INT>=36){
             // Compile against SDK 35 while also supporting Android 16's public Live Update methods.
@@ -120,6 +125,34 @@ object RailNotice {
         manager(c).notify(id,b.build())
         AlertStore.history(c,event.title,event.body)
         return true
+    }
+    internal fun morning(c:Context,r:MorningReport,expire:Long,preview:Boolean=false):Boolean{
+        val key=when{preview->TEST;r.risk->RISK;r.quiet->BOARD;else->DELAY}
+        val p=r.plan
+        val now=System.currentTimeMillis()
+        val limit=if(preview)null else r.suggestion?.let{now-now%MINUTE+(it.getInt("leave")-minute(now)+1)*MINUTE}
+        val ttl=minOf(expire,limit?:Long.MAX_VALUE,now+10*MINUTE)-now
+        if(ttl<=0||!allowed(c,key))return false
+        val b=base(c,key,p.first.station+"　"+r.heading,r.body,ttl).setAutoCancel(true)
+        if(preview)b.setSubText("見守り・表示例")
+        else{
+            b.setContentIntent(NoticeLayout.page(c,p,p.route))
+            if(r.suggestion!=null)b.action("おすすめを追跡",RideService.suggested(c,r,now+ttl))
+            else b.action("追跡開始",RideService.pending(c,p.id,"start"))
+            b.action("今日は終了",AlertTimer.pending(c,p.id,"pause"))
+        }
+        NoticeLayout.morning(c,b,r)
+        manager(c).notify(if(preview)51 else p.id*10,b.build())
+        if(!preview)AlertStore.history(c,p.title+"　"+r.heading,r.body)
+        return true
+    }
+    fun previewMorning(c:Context):Boolean{
+        val line=Line(org.json.JSONObject("""{"id":"JR-East.SaikyoKawagoe","code":"JA","name":"埼京線・川越線",
+            "color":"#00ac83","stops":[["A","十条"],["B","板橋"],["C","池袋"]]}"""))
+        val plan=AlertPlan(0,"表示例",listOf(Config(line,0,1,to=2)),type=AlertKind.MORNING,route=true)
+        val sample=org.json.JSONObject("""{"series":[1,2,3,6,8],"spot":"赤羽付近","previous":3,"lag":8,
+            "arrival":486,"scheduled":478,"known":true,"option":{"early":true,"leave":452,"depart":462,"end":474}}""")
+        return morning(c,MorningReport(plan,sample,"deadline"),System.currentTimeMillis()+MINUTE,true)
     }
     fun test(c:Context):Boolean{
         if(!allowed(c,TEST))return false

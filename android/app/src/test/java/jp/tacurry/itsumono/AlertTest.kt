@@ -25,9 +25,11 @@ class AlertTest {
         assertEquals(496,missed.scheduled)
         assertEquals(504,missed.actual)
         val memory=JSONObject()
-        assertTrue(impactChange(missed,"first",memory)!!.important)
         assertNull(impactChange(missed,"first",memory))
-        assertNotNull(impactChange(safe,"first",memory))
+        assertTrue(impactChange(missed,"first",memory,500)!!.important)
+        assertNull(impactChange(missed,"first",memory))
+        assertNull(impactChange(safe,"first",memory))
+        assertNotNull(impactChange(missed.copy(actual=515),"first",memory))
         assertNull(tripImpact(p,feeds.take(1),t(472),now))
     }
 
@@ -37,6 +39,81 @@ class AlertTest {
         assertEquals(33,journeyProgress(start,train.copy(loc="板橋 → 池袋"),now))
         assertNull(journeyProgress(start,train.copy(loc="池袋 → 板橋"),now))
         assertNull(journeyProgress(start,train,now+3*MINUTE))
+    }
+
+    @Test fun rideSwitchesFocusOnBoarding(){
+        val next=Config(line,3,-1,to=0)
+        val impact=TripImpact("十条",496,499,true)
+        val before=RideCard(start,t(465),false,next,t(480),impact,now,false)
+        assertEquals("十条",before.station)
+        assertEquals("あと5分",before.status)
+        assertEquals(465,before.time)
+        assertEquals(0,before.track?.from)
+        assertTrue(before.body.indexOf("新宿で乗換")<before.body.indexOf("08:19着"))
+        assertFalse(before.body.contains("徒歩"))
+        val aboard=RideCard(start,t(465,2),true,next,t(481),impact,now,false)
+        assertEquals("新宿",aboard.station)
+        assertEquals(477,aboard.time)
+        assertEquals("乗換",aboard.action)
+        assertEquals(3,aboard.track?.from)
+        assertEquals("新宿　07:55 → 07:57着",aboard.title)
+        assertEquals(496,aboard.originalEta)
+        assertEquals(499,aboard.eta)
+    }
+
+    @Test fun staleRideDoesNotShowOldDelayOrConnection(){
+        val card=RideCard(start,t(465,2),true,Config(line,3,-1,to=0),t(480),
+            TripImpact("十条",496,499,true),now+3*MINUTE,true)
+        assertNull(card.track)
+        assertNull(card.change)
+        assertFalse(card.showFinal)
+        assertEquals("再確認中",card.status)
+        assertFalse(card.body.contains("08:19"))
+        assertFalse(card.title.contains("→"))
+        assertTrue(card.approx)
+    }
+
+    @Test fun morningUsesReachableAlternativeOnly(){
+        val p=plan.copy(type=AlertKind.MORNING,time=390,duration=100,route=true,
+            morning=Morning(leave=470,deadline=492))
+        val feed=BoardFeed(listOf(t(468),t(474),t(480,8)))
+        val state=JSONObject()
+        val s=MorningCheck.assess(p,listOf(feed),now,state)
+        assertEquals(498,s.getInt("arrival"))
+        assertEquals(464,s.getJSONObject("option").getInt("leave"))
+        assertEquals(484,s.getJSONObject("option").getInt("end"))
+        assertEquals("deadline",MorningCheck.decide(p,s,state))
+        assertNull(MorningCheck.decide(p,s,state))
+        assertEquals(p.morning,AlertPlan.decode(p.encode())!!.morning)
+        val old=JSONObject(p.encode()).apply{remove("morning");put("type","BOARD")}
+        assertEquals(AlertKind.BOARD,AlertPlan.decode(old.toString())!!.type)
+    }
+
+    @Test fun morningForecastAndMissing(){
+        val p=plan.copy(type=AlertKind.MORNING,time=390,duration=100,route=true,morning=Morning(470,492))
+        val state=JSONObject()
+        val feed=BoardFeed(listOf(t(480).copy(delayKnown=false,validUntil=0)),listOf(t(450,3),t(455,5),t(460,7)))
+        val s=MorningCheck.assess(p,listOf(feed),now,state)
+        assertEquals(listOf(3,5,7),s.series())
+        assertTrue(s.getBoolean("projected"))
+        assertEquals(495,s.getInt("arrival"))
+        assertEquals("deadline",MorningCheck.decide(p,s,state))
+        assertNull(MorningCheck.decide(p,MorningCheck.assess(p,listOf(BoardFeed(emptyList())),now+4*MINUTE,state),state))
+        assertNull(MorningCheck.decide(p,JSONObject("""{"series":[0,0]}"""),state))
+        val recovered=JSONObject("""{"series":[0,0],"known":true,"arrival":490,"scheduled":490}""")
+        assertEquals("recovery",MorningCheck.decide(p,recovered,state))
+        assertNull(MorningCheck.decide(p,recovered,state))
+    }
+
+    @Test fun singleStationQuietGrowth(){
+        val p=plan.copy(type=AlertKind.MORNING,legs=listOf(start.copy(to=null)))
+        val state=JSONObject()
+        fun check(a:Int,b:Int)=MorningCheck.decide(p,JSONObject().put("series",org.json.JSONArray(listOf(a,b))),state)
+        assertNull(check(0,1))
+        assertEquals("delay",check(3,4))
+        assertNull(check(4,5))
+        assertEquals("delay",check(4,7))
+        assertEquals("recovery",check(0,1))
     }
 
     @Test fun boardNoWalk(){

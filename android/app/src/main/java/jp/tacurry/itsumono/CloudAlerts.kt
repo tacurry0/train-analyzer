@@ -85,13 +85,15 @@ object CloudAlerts{
             val now=System.currentTimeMillis()
             val plans=JSONArray()
             AlertStore.all(c).filter{it.enabled}.forEach{p->
-                val a=AlertStore.resolve(c,p,p.next(now)?:now).first
+                val resolved=AlertStore.resolve(c,p,p.inWindow(now)?:p.next(now)?:now)
+                val a=resolved.first
                 val at=p.time-if(p.type==AlertKind.LEAVE)a.walk+p.margin else 0
                 plans.put(JSONObject().put("id",p.id).put("version",p.version)
                     .put("line",a.line.id).put("from",a.from).put("to",a.to).put("dir",a.dir)
                     .put("walk",a.walk).put("kinds",JSONArray(a.kinds.toList())).put("excludePaid",a.noPaid)
                     .put("limit",a.limit).put("start",at).put("days",JSONArray(p.days.toList())).put("skip",p.skip)
-                    .put("pause",p.pauseThrough).put("duration",p.duration).put("threshold",p.threshold))
+                    .put("pause",p.pauseThrough).put("duration",p.duration).put("threshold",p.threshold)
+                    .apply{if(p.type==AlertKind.MORNING)put("watch",resolved.cloudWatch())})
             }
             if(!force&&db.getString("uploaded",null)==plans.toString()&&now-db.getLong("synced",0)<21600000)return@execute
             val message=runCatching{
@@ -101,9 +103,11 @@ object CloudAlerts{
                 setup(c,cfg)
                 val token=Tasks.await(FirebaseMessaging.getInstance().token,15,TimeUnit.SECONDS)
                 if(!db.getBoolean("cloud",false))return@execute
-                registration(c,token,plans,false)
+                val limited=cfg.optInt("morning")<1&&plans.objects().any{it.has("watch")}
+                val compatible=if(limited)JSONArray(plans.objects().filterNot{it.has("watch")}) else plans
+                registration(c,token,compatible,false)
                 db.edit().putString("uploaded",plans.toString()).putLong("synced",now).remove("removePending").apply()
-                "端末で通知 ＋ サーバーで遅れを監視"
+                if(limited)"見守りは端末のみ（サーバー更新待ち）" else "端末で通知 ＋ サーバーで遅れを監視"
             }.getOrElse{"端末で通知（サーバー未接続）"}
             db.edit().putString("cloudStatus",message).apply()
         }
@@ -124,6 +128,30 @@ class TrainMessages:FirebaseMessagingService(){
         val begin=p.inWindow(now)?:return
         val rule=AlertStore.resolve(this,p,now)
         if(d["line"]!=rule.first.line.id || d["stationIndex"]!=rule.first.from.toString())return
+        if(p.type==AlertKind.MORNING){
+            val info=runCatching{JSONObject(d["morning"]?:return)}.getOrNull()?:return
+            if(now-info.optLong("at") !in -10000L..120000L)return
+            synchronized(AlertStore){
+                if(!db.getBoolean("cloud",false)||RideService.activePlan==p.id||AlertStore.read(this,p.id)?.version!=p.version)return
+                val state=AlertStore.state(this,p,begin)
+                if(state.optBoolean("departed")||info.optLong("at")<=state.optLong("eventAt"))return
+                db.edit().putLong("received",now).apply()
+                AlertStore.compare(this,p,info,now)
+                val kind=MorningCheck.decide(rule,info,state)
+                if(kind!=null){
+                    val r=MorningReport(rule,info,kind)
+                    RailNotice.morning(this,r,begin+p.duration*MINUTE)
+                    state.put("status",r.heading)
+                }
+                AlertStore.storeState(this,p,state)
+            }
+            return
+        }
+        if(p.route&&p.type!=AlertKind.WATCH){
+            // Legacy pushes contain one leg only. Verify the full trip before warning.
+            AlertReceiver.run(this,p)
+            return
+        }
         val row=runCatching{JSONObject(d["row"]?:return)}.getOrNull()?:return
         val t=select(rule.first,listOf(row),now,minute(now)).firstOrNull()?:return
         if(t.validUntil<=now)return

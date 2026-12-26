@@ -65,3 +65,15 @@ test('FCM の予約キーを使わず乗車駅と対象便を照合できる',()
  assert.ok(Object.values(data).every(value=>typeof value==='string'));
  assert.deepEqual(JSON.parse(data.row),row);
 });
+
+test('見守り登録と配信機能の判定、経路情報の検証',async()=>{
+ const e=env();
+ const cfg=await worker.fetch(new Request('https://test/api/android/config?app=jp.tacurry.itsumono.board'),e);
+ assert.equal((await cfg.json()).morning,1);
+ const watch={leave:460,deadline:520,transfer:3,step:3,count:5,sensitivity:1,recovery:true,urgent:true,
+  normal:false,advance:true,onward:[{line:'JR-East.Yamanote',from:1,dir:1,to:4}],alt:[]};
+ const base={...p,start:390,duration:80,to:1,watch};
+ assert.equal((await enroll(e,{...sample,plans:[base]})).status,200);
+ assert.equal((await enroll(e,{...sample,plans:[{...base,watch:{...watch,count:100}}]})).status,400);
+ assert.equal((await enroll(e,{...sample,plans:[{...base,watch:{...watch,onward:[{line:'bad'}]}}]})).status,400);
+});

@@ -21,8 +21,21 @@ data class BoardFeed(val rows:List<Departure>,val riding:List<Departure> = empty
 object AlertData {
     private val requests=Executors.newFixedThreadPool(6)
     fun fetch(plan:AlertPlan,live:Boolean=false):List<BoardFeed> {
-        val jobs=plan.legs.map{c->requests.submit<BoardFeed> {
-            if(c.to==null){
+        val watch=plan.type==AlertKind.MORNING&&!live
+        val legs=if(watch)plan.legs+plan.morning.alt else plan.legs
+        fun direction(c:Config):BoardFeed{
+            val path="station?line="+c.line.id+"&from="+c.from+"&dir="+c.dir
+            val board=runCatching{JSONObject(RailApi.get(path))}.getOrNull()
+            if(board==null){
+                val d=RailApi.load(c.copy(ready=0,walk=0,limit=Int.MAX_VALUE))
+                return BoardFeed(d.trains,failed=d.failed)
+            }
+            val now=System.currentTimeMillis()
+            fun list(key:String)=select(c.copy(limit=Int.MAX_VALUE),board.optJSONArray(key)?.objects().orEmpty(),now,0)
+            return BoardFeed(list("rows"),list("inTransit"),board.optString("unavailable")=="table")
+        }
+        val jobs=legs.map{c->requests.submit<BoardFeed> {
+            if(watch&&c.to==null)direction(c) else if(c.to==null){
                 val d=RailApi.load(c.copy(ready=0,walk=if(live)0 else c.walk,limit=3))
                 BoardFeed(d.trains,failed=d.failed)
             }else{
@@ -106,14 +119,17 @@ internal fun tripImpact(plan:AlertPlan,data:List<BoardFeed>,start:Departure,now:
     }
     return TripImpact(plan.legs.last().destination(),original,actual,approx)
 }
-internal fun impactChange(impact:TripImpact?,key:String,memory:JSONObject):NoticeEvent?{
+internal fun impactChange(impact:TripImpact?,key:String,memory:JSONObject,deadline:Int?=null):NoticeEvent?{
     if(impact==null)return null
     val slot="eta:"+key
     val prior=memory.optInt(slot,impact.scheduled)
     if(prior==impact.actual)return null
+    val limit=deadline?.takeIf{it>=0}?.let{it+if(it<180)1440 else 0}
+    val crossing=limit!=null&&prior<=limit&&impact.actual>limit
+    if(impact.actual-prior<10&&!crossing)return null
     memory.put(slot,impact.actual)
     return NoticeEvent(impact.target+"の到着見込みが変わりました",
-        (if(impact.estimate)"≈ " else "")+hm(prior)+" → "+hm(impact.actual)+" 着",impact.actual-prior>=5)
+        (if(impact.estimate)"≈ " else "")+hm(prior)+" → "+hm(impact.actual)+" 着",true)
 }
 internal fun journeyProgress(c:Config,t:Departure,now:Long):Int?{
     val total=stopsLeft(c,c.station+"付近")?:return null

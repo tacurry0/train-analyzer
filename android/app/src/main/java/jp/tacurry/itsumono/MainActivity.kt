@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff101620.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.5"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/1.6"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false

@@ -116,7 +116,13 @@ if(native){
     lines[l.line]={id:line.id,name:line.name,code:line.code,color:line.color,stops:line.stops};
     return {line:l.line,from:l.from,to:l.to,pin:t?[t.time,t.number||'',t.end||'行先不明'].join('/'):''};
    });
-   routes.push({title,legs:entries});
+   const other=graph.search(path[0].a,path.at(-1).b,'').find(x=>x.length<=6&&sig(x)!==sig(path));
+   const alternate=(other||[]).map(l=>{
+    const line=getLine(l);
+    lines[l.line]={id:line.id,name:line.name,code:line.code,color:line.color,stops:line.stops};
+    return {line:l.line,from:l.from,to:l.to};
+   });
+   routes.push({title,legs:entries,alternate});
   };
   if(graph&&selected&&!stationMode)add(label(selected),legs,trainChoices);
   const hasCurrent=routes.length>0;

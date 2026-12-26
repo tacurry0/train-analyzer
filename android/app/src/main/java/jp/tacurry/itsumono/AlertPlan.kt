@@ -24,15 +24,16 @@ private val holidays=setOf(20260101,20260112,20260211,20260223,20260320,20260429
 internal fun LocalDate.holiday()=year*10000+monthValue*100+dayOfMonth in holidays
 
 enum class AlertKind(val label:String){
-    BOARD("発車案内"), WATCH("遅延時のみ"), LEAVE("家を出る時間")
+    BOARD("発車案内"), WATCH("遅延時のみ"), LEAVE("家を出る時間"), MORNING("お出かけ前の見守り")
 }
-data class AlertPlan(
+data class AlertPlan @JvmOverloads constructor(
     val id:Int,val label:String,val legs:List<Config>,val widget:Int=0,
     val type:AlertKind=AlertKind.BOARD,val enabled:Boolean=true,val time:Int=460,
     val days:Set<Int> = (1..5).toSet(), val skip:Boolean=true,val pauseThrough:Long=0,
     val duration:Int=30,val threshold:Int=3,val transfer:Int=3,val margin:Int=2,
     val allowDelay:Boolean=false,val alight:Int=1,val vibrationOnly:Boolean=true,
-    val route:Boolean=false,val version:Long=System.currentTimeMillis()
+    val route:Boolean=false,val version:Long=System.currentTimeMillis(),
+    val morning:Morning=Morning()
 ){
     val first get()=legs.first()
     val title get()=label.ifBlank {first.station+"駅　"+first.line.name}
@@ -62,7 +63,7 @@ data class AlertPlan(
         .put("days",JSONArray(days.toList())).put("skip",skip).put("pause",pauseThrough)
         .put("duration",duration).put("threshold",threshold).put("transfer",transfer).put("margin",margin)
         .put("allowDelay",allowDelay).put("alight",alight).put("vibrate",vibrationOnly)
-        .put("route",route).put("version",version).toString()
+        .put("morning",morning.json()).put("route",route).put("version",version).toString()
     companion object {
         fun decode(text:String?):AlertPlan?=text?.let { runCatching {
             val o=JSONObject(it)
@@ -71,12 +72,12 @@ data class AlertPlan(
                 o.optInt("widget"),AlertKind.valueOf(o.getString("type")),o.getBoolean("enabled"),o.getInt("time"),
                 (0 until days.length()).map {i->days.getInt(i)}.toSet(),o.getBoolean("skip"),o.optLong("pause"),
                 o.getInt("duration"),o.getInt("threshold"),o.getInt("transfer"),o.getInt("margin"),
-                o.optBoolean("allowDelay"),o.getInt("alight"),o.getBoolean("vibrate"),o.optBoolean("route"),o.getLong("version"))
+                o.optBoolean("allowDelay"),o.getInt("alight"),o.getBoolean("vibrate"),o.optBoolean("route"),o.getLong("version"),Morning.read(o.optJSONObject("morning")))
         }.getOrNull() }
     }
 }
 
-data class RouteOption(val title:String,val legs:List<Config>,val pins:List<String>)
+data class RouteOption @JvmOverloads constructor(val title:String,val legs:List<Config>,val pins:List<String>,val alternate:List<Config> = emptyList())
 object RouteChoices {
     @Volatile var available:List<RouteOption> = emptyList()
     var minimum=3
@@ -93,7 +94,7 @@ object RouteChoices {
                 runCatching {
                     val rows=r.getJSONArray("legs").objects()
                     require(rows.size in 1..6)
-                    val legs=rows.map{ leg->
+                    fun configs(items:List<JSONObject>)=items.map{ leg->
                         val line=Line(lines.getJSONObject(leg.getString("line")))
                         require(line.id.matches(Regex("[A-Za-z0-9._-]{1,90}")))
                         val a=leg.getInt("from");val b=leg.getInt("to")
@@ -102,7 +103,10 @@ object RouteChoices {
                         if(line.loop&&kotlin.math.abs(a-b)>line.size/2)dir*=-1
                         Config(line,a,dir,to=b,limit=2)
                     }
-                    RouteOption(r.getString("title").take(60),legs,rows.map{it.optString("pin").take(120)})
+                    val legs=configs(rows)
+                    val alt=configs(r.optJSONArray("alternate")?.objects()?.take(6).orEmpty())
+                    RouteOption(r.getString("title").take(60),legs,rows.map{it.optString("pin").take(120)},
+                        alt.filterRoute(legs))
                 }.getOrNull()
             }
         }

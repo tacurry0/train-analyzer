@@ -41,6 +41,39 @@ internal object NoticeLayout {
         b.setStyle(Notification.DecoratedCustomViewStyle())
             .setCustomContentView(view(true)).setCustomBigContentView(view(false))
     }
+    fun ride(c:Context,b:Notification.Builder,r:RideCard){
+        fun view(compact:Boolean):RemoteViews{
+            val h=if(compact)48 else r.height
+            val bitmap=Bitmap.createBitmap(540,h*3/2,Bitmap.Config.ARGB_8888)
+            BoardPainter(bitmap,r.leg,Result(listOf(r.train),emptyList()),360f,h.toFloat(),false,100,false)
+                .ride(r,compact)
+            return RemoteViews(c.packageName,R.layout.notice_board).apply{
+                setImageViewBitmap(R.id.notice_image,bitmap)
+                setContentDescription(R.id.notice_image,r.title+"　"+r.body)
+            }
+        }
+        b.setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(view(true)).setCustomBigContentView(view(false))
+    }
+    fun morning(c:Context,b:Notification.Builder,r:MorningReport){
+        fun view(compact:Boolean):RemoteViews{
+            val h=when{
+                compact->48
+                r.better!=null->175
+                r.data.has("arrival")->148
+                else->116
+            }
+            val bitmap=Bitmap.createBitmap(540,h*3/2,Bitmap.Config.ARGB_8888)
+            BoardPainter(bitmap,r.plan.first,Result(emptyList(),emptyList()),360f,h.toFloat(),false,100,false)
+                .morning(r,compact)
+            return RemoteViews(c.packageName,R.layout.notice_board).apply{
+                setImageViewBitmap(R.id.notice_image,bitmap)
+                setContentDescription(R.id.notice_image,r.plan.title+"　"+r.heading+"　"+r.body)
+            }
+        }
+        b.setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(view(true)).setCustomBigContentView(view(false))
+    }
     // ProgressStyle is a public Android 16 API. Keep older devices on the platform progress bar.
     fun progress(c:Context,b:Notification.Builder,percent:Int,body:String){
         val value=percent.coerceIn(0,100)

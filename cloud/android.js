@@ -1,4 +1,5 @@
 // Optional Android push. Scheduled boards and an active journey also work locally.
+import {validMorning,watchCycle,decide} from './morning.js';
 import {allowedLine,boardFor} from './rail.js';
 import {b64uEncode} from './push.js';
 import {selectWidget} from './widget.js';
@@ -12,7 +13,7 @@ const client=env=>{
   const {apiKey,appId,senderId,projectId,packageName}=JSON.parse(env.FCM_CLIENT);
   const account=JSON.parse(env.FCM_SERVICE_ACCOUNT);
   if(!apiKey||!appId||!senderId||!projectId||!account.client_email||!account.private_key||projectId!==account.project_id)return null;
-  return {apiKey,appId,senderId,projectId,packageName,enabled:true};
+  return {apiKey,appId,senderId,projectId,packageName,enabled:true,morning:1};
  }catch{return null}
 };
 export function androidConfig(req,env){
@@ -26,7 +27,7 @@ function validPlan(p){
   typeof p.line==='string'&&allowedLine(p.line)&&valid(p.from,0,299)&&[1,-1].includes(p.dir)&&
   (p.to==null||valid(p.to,0,299)&&p.to!==p.from)&&valid(p.walk,0,60)&&typeof p.excludePaid==='boolean'&&
   Array.isArray(p.kinds)&&p.kinds.length<=60&&p.kinds.every(t=>typeof t==='string'&&t.length<=60)&&
-  valid(p.limit,1,3)&&valid(p.start,-70,1439)&&valid(p.duration,1,120)&&[1,3,5,10].includes(p.threshold)&&
+  valid(p.limit,1,3)&&valid(p.start,-70,1439)&&valid(p.duration,1,p.watch?240:120)&&(!p.watch||validMorning(p))&&[1,3,5,10].includes(p.threshold)&&
   valid(p.pause,0,100000)&&typeof p.skip==='boolean'&&Array.isArray(p.days)&&p.days.length>0&&p.days.length<=7&&p.days.every(x=>valid(x,1,7));
 }
 export async function androidAlerts(req,env){
@@ -92,6 +93,7 @@ async function send(env,registration,p,t,now){
  const until=Math.min(t.until,now+90000);
  if(until<=Date.now())return 'expired';
  const data=androidPayload(p,t,until);
+ if(p.watch){delete data.row;data.morning=JSON.stringify(t);if(enc.encode(data.morning).length>3200)return 'oversize'}
  const res=await fetch('https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(cfg.projectId)+'/messages:send',{
   method:'POST',redirect:'error',headers:{Authorization:'Bearer '+await access(env),'Content-Type':'application/json'},
   body:JSON.stringify({message:{token:registration.token,data,
@@ -123,8 +125,24 @@ async function checkOne(env,key,r,p,now,begin){
  }
  return true;
 }
+export async function checkMorning(env,key,r,p,now,begin,analyze,deliver=send){
+ const stateKey='android-watch:'+key.slice(8)+':'+p.id+':'+p.version+':'+begin;
+ const s=await analyze(p);
+ if(!s)return;
+ const last=JSON.parse(await env.SUBS.get(stateKey)||'{}');
+ const event=decide(p,s,last);
+ if(!event)return;
+ if(event.notify){
+  const until=Math.min(now+90000,begin+p.duration*minute);
+  const outcome=await deliver(env,r,p,{...s,until,previous:last.d,kind:event.kind},now);
+  if(outcome==='remove'){await env.SUBS.delete(key);return false}
+  if(outcome!=='ok')return;
+ }
+ await env.SUBS.put(stateKey,JSON.stringify(event),{expirationTtl:18000});
+}
 export async function checkAndroid(env,now=Date.now()){
  if(!client(env))return;
+ const analyze=watchCycle(env,now);
  let cursor;
  do{
   const list=await env.SUBS.list({prefix:'android:',cursor});
@@ -134,7 +152,11 @@ export async function checkAndroid(env,now=Date.now()){
     if(!record)continue;
     for(const p of record.plans){
      const start=androidWindow(p,now);
-     if(start!=null && (await checkOne(env,name,record,p,now,start))===false)break;
+     if(start==null)continue;
+     try{
+      const keep=p.watch?await checkMorning(env,name,record,p,now,start,analyze):await checkOne(env,name,record,p,now,start);
+      if(keep===false)break;
+     }catch{console.warn('Android plan deferred')}
     }
    }catch{console.warn('Android alert check deferred')}
   }
