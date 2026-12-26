@@ -92,7 +92,7 @@ class TrainWidgetProvider : AppWidgetProvider() {
             val cache=s?.let{Boards.cached(c,id,it,start)}
             if(s!=null)publish(c,id,p,cache?:Result(emptyList(),emptyList()),true)
             workers.execute{
-                val data=if(s==null)Result(emptyList(),emptyList()) else runCatching {RailApi.load(s)}.getOrElse {
+                val data=if(s==null)Result(emptyList(),emptyList()) else runCatching {RailApi.load(s,c)}.getOrElse {
                     val d=Boards.cached(c,id,s,System.currentTimeMillis())
                     if(d==null || d.trains.isEmpty()) Result(emptyList(),emptyList(),error="時刻表を取得できません",failed=true)
                     else {

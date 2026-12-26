@@ -68,4 +68,34 @@ class RideLinkTest{
         assertNotNull(impactChange(v,"test",JSONObject(),671))
         assertEquals(679,tripImpact(plan,data,first,now,null){8}!!.actual)
     }
+    @Test fun historyKeepsObservedDelayOnly(){
+        val row=JSONObject("{time:642,kind:'普通',number:'642',end:'新宿',arrival:649,delay:3,loc:'板橋'}")
+            .put("at",now).put("until",now+MINUTE)
+        val feed=JSONObject().put("ts",now).put("rows",org.json.JSONArray().put(row))
+        val observed=mergeCalls(emptyList(),feed,now)
+        val repeat=mergeCalls(observed,feed,now)
+        assertEquals(1,repeat.single().getJSONArray("log").length())
+        val timetable=JSONObject("{past:[{time:642,kind:'普通',number:'642',end:'新宿',arrival:649}]}")
+        val saved=mergeCalls(repeat,timetable,now+20*MINUTE).single()
+        assertEquals(3,saved.getInt("pastDelay"))
+        assertFalse(saved.has("loc"))
+        assertFalse(saved.has("delay"))
+        assertTrue(mergeCalls(repeat,JSONObject(),now+181*MINUTE).isEmpty())
+    }
+    @Test fun restoreRiddenTrain(){
+        val t=first.copy(loc="板橋",stopsRemaining=1)
+        assertEquals(t,t.record().departure())
+        val expired=t.onBoardAt(now+30*MINUTE)
+        assertEquals(645,expired.depart)
+        assertEquals(652,expired.arrival)
+        assertFalse(expired.delayKnown)
+        assertTrue(expired.estimated)
+        assertNull(expired.stopsRemaining)
+        assertEquals("",expired.loc)
+    }
+    @Test fun cutoffIsThreeAmInJapan(){
+        val justBefore=Instant.parse("2026-12-25T17:59:00Z").toEpochMilli()
+        assertEquals(rideDay(now),rideDay(justBefore))
+        assertNotEquals(rideDay(now),rideDay(justBefore+MINUTE))
+    }
 }

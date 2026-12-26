@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.os.*
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.concurrent.Executors
 
 /** A single, explicit trip. Its polling stops when the user ends the trip or the time limit expires. */
@@ -46,8 +47,63 @@ class RideService:Service(){
     private val connecting get()=link.target
     private var baseline:Int?=null
     private var lastFeeds=listOf<BoardFeed>()
-    private data class Step(val train:Departure,val link:RideLink,val at:Long)
-    private val history=mutableListOf<Step>()
+    private val records=mutableMapOf<Int,Departure>()
+    private val undo=mutableListOf<JSONObject>()
+    private fun frame()=JSONObject().put("index",index).put("aboard",aboard).put("at",aboardAt)
+        .put("train",selected?.record()).put("base",baseline).put("pins",JSONArray(pins))
+        .put("choices",JSONArray(link.options.take(5).map{it.record()})).put("confirm",link.confirm?.record())
+        .put("rides",JSONObject().apply{records.forEach{(i,t)->put(i.toString(),t.record())}})
+    private fun checkpoint(){
+        undo.add(frame())
+        if(undo.size>60)undo.removeAt(0)
+    }
+    private fun applyFrame(f:JSONObject,now:Long){
+        index=f.getInt("index")
+        aboard=f.getBoolean("aboard")
+        aboardAt=f.optLong("at",now)
+        pins=f.optJSONArray("pins")?.strings().orEmpty()
+        selected=f.optJSONObject("train")?.departure()
+        records.clear()
+        f.optJSONObject("rides")?.let{r->r.keys().forEach{i->records[i.toInt()]=r.getJSONObject(i).departure()}}
+        baseline=f.optInt("base",-1).takeIf{it>=0}
+        link=RideLink(f.optJSONArray("choices")?.objects().orEmpty().map{it.departure()},confirm=f.optJSONObject("confirm")?.departure())
+        options=emptyList();lastFeeds=emptyList();impact=null;missing=0
+    }
+    private fun persist(now:Long){
+        val p=plan?:return
+        if(aboard)selected?.let{records[index]=it}
+        RideJournal.save(this,JSONObject().put("ts",now).put("plan",p.encode()).put("frame",frame())
+            .put("state",state).put("undo",JSONArray(undo)))
+    }
+    private fun choose(intent:Intent,now:Long){
+        val p=plan?:return
+        val pos=intent.getIntExtra("leg",-1)
+        if(pos !in p.legs.indices)return
+        val t=runCatching{JSONObject(intent.getStringExtra("train")!!).departure()}.getOrNull()?:return
+        if(t.cancelled||t.time !in 180..1619||t.depart<minute(now)-180)return
+        if(selected!=null)checkpoint()
+        if(aboard&&pos==index+1&&!intent.getBooleanExtra("boarded",false)&&t.depart>minute(now)){
+            link=RideLink(listOf(t)+link.options.filter{it.depart>t.depart})
+            pins=List(p.legs.size){i->if(i==pos)t.key else pins.getOrNull(i).orEmpty()}
+            baseline=null
+            selected?.let{estimate(p,it,now)}
+            show(now)
+            return
+        }
+        if(aboard&&pos>index)selected?.let{records[index]=it}
+        records.keys.removeAll{it>=pos}
+        index=pos
+        selected=t
+        aboard=intent.getBooleanExtra("boarded",false)
+        if(aboard)records[index]=t
+        aboardAt=now
+        pins=List(p.legs.size){i->if(i==index)t.key else ""}
+        baseline=null;impact=null;ready=now;options=emptyList();missing=0;resetLink()
+        for(i in pos..p.legs.lastIndex){state.remove("arrive:$i");state.remove("miss:$i")}
+        state.remove("eta:trip")
+        RailNotice.manager(this).cancel(43)
+        show(now)
+    }
     private fun resetLink(){link=RideLink();lastFeeds=emptyList()}
     private fun minimum(c:Config)=AlertStore.prefs(this).getInt("transfer:"+c.station,plan?.transfer?:3)
     private fun estimate(p:AlertPlan,t:Departure,now:Long){
@@ -63,8 +119,21 @@ class RideService:Service(){
     override fun onBind(intent:Intent?)=null
 
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-        if(intent==null){end();return START_NOT_STICKY}
         val now=System.currentTimeMillis()
+        if(intent==null||intent.action=="resume"||plan==null&&intent.action!="start"){
+            val saved=RideJournal.active(this,now)
+            val previous=saved?.let{AlertPlan.decode(it.optString("plan"))}
+            if(previous==null||!RailNotice.allowed(this,RailNotice.LIVE)){stopSelf();return START_NOT_STICKY}
+            plan=previous
+            state=saved.optJSONObject("state")?:JSONObject()
+            undo.clear();undo.addAll(saved.optJSONArray("undo")?.objects().orEmpty())
+            applyFrame(saved.getJSONObject("frame"),now)
+            ready=now;running=true;activePlan=previous.id.takeIf{it>0}
+            startForeground(RailNotice.LIVE_ID,RailNotice.live(this,previous.title,"案内を再開中…",aboard,false,""))
+            ui.removeCallbacksAndMessages(null);ui.postDelayed(finish,180*MINUTE)
+            show(now)
+            if(intent==null||intent.action=="resume"){request();return START_STICKY}
+        }
         if(intent.action=="start"){
             val id=intent.getIntExtra("id",0)
             val p=AlertPlan.decode(intent.getStringExtra("plan"))?:AlertStore.read(this,id)
@@ -77,10 +146,11 @@ class RideService:Service(){
             }
             val resolved=if(suggestion&&intent.getBooleanExtra("alternate",false)&&p.morning.alt.isNotEmpty())
                 p.copy(legs=p.morning.alt,widget=0,route=true) else AlertStore.resolve(this,p,now)
+            RideJournal.finish(this)
             plan=resolved
             pins=intent.getStringArrayListExtra("pins")?:listOf(intent.getStringExtra("pick")?:"")
             index=0;ready=now+resolved.first.walk*MINUTE
-            impact=null;options=emptyList();selected=null;resetLink();history.clear();baseline=null;aboard=false;missing=0;state=JSONObject()
+            impact=null;options=emptyList();selected=null;resetLink();records.clear();undo.clear();baseline=null;aboard=false;missing=0;state=JSONObject()
             // Once this commute has started, stop suggesting when to leave home.
             // Include journeys started from the route screen (they have no saved plan id).
             synchronized(AlertStore){
@@ -103,14 +173,17 @@ class RideService:Service(){
             val title=resolved.first.boardTitle()
             startForeground(RailNotice.LIVE_ID,RailNotice.live(this,title,"発車時刻を確認中…",false,false,""))
             if(p.id>0)RailNotice.manager(this).cancel(p.id*10)
-            ui.postDelayed(finish,120*MINUTE)
+            ui.postDelayed(finish,180*MINUTE)
+            if(intent.hasExtra("train"))choose(intent,now)
+            persist(now)
             request()
-            return START_NOT_STICKY
+            return START_STICKY
         }
         val p=plan
         if(p==null){end();return START_NOT_STICKY}
         when(intent.action){
-            "end"->end()
+            "end"->{end();return START_NOT_STICKY}
+            "choose"->{choose(intent,now);request()}
             "buffer"->{
                 val station=p.legs.getOrNull(index+1)?.station?:return START_NOT_STICKY
                 val buffer=intent.getIntExtra("mode",-1)
@@ -139,7 +212,7 @@ class RideService:Service(){
                 request()
             }
             "aboard"->{
-                if(selected!=null&&!aboard){aboard=true;aboardAt=now;show(now)}
+                if(selected!=null&&!aboard){checkpoint();aboard=true;aboardAt=now;show(now)}
                 request()
             }
             "transfer"->{
@@ -147,8 +220,8 @@ class RideService:Service(){
                 val current=selected
                 if(aboard&&target!=null&&current!=null&&index<p.legs.lastIndex&&!link.unavailable){
                     RailNotice.manager(this).cancel(43)
-                    history.add(Step(current,link,aboardAt))
-                    selected=target.at(now);link=RideLink();index++;aboardAt=now;missing=0
+                    checkpoint();records[index]=current
+                    selected=target.onBoardAt(now);link=RideLink();index++;aboardAt=now;missing=0
                     options=emptyList()
                     lastFeeds=lastFeeds.drop(1)
                     if(lastFeeds.size>1)link=rideLink(p.legs[index+1],lastFeeds[1],selected!!,link,minimum(p.legs[index+1]),now,true,pins.getOrNull(index+1))
@@ -158,13 +231,9 @@ class RideService:Service(){
                 request()
             }
             "undo"->{
-                if(aboard){
-                    if(history.isEmpty()){aboard=false;ready=now}
-                    else{
-                        val step=history.removeAt(history.lastIndex)
-                        index--;selected=step.train.at(now);link=step.link;aboardAt=step.at
-                        impact=null;lastFeeds=emptyList()
-                    }
+                if(undo.isNotEmpty()){
+                    applyFrame(undo.removeAt(undo.lastIndex),now)
+                    ready=now
                     state.remove("arrive:$index")
                     RailNotice.manager(this).cancel(43)
                     show(now)
@@ -173,7 +242,7 @@ class RideService:Service(){
             }
             else->request()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
     private fun request(){
         val p=plan?:return
@@ -187,7 +256,7 @@ class RideService:Service(){
         val live=aboard
         io.execute{
             if(token!=generation)return@execute
-            val boards=runCatching{AlertData.fetch(query,live)}.getOrNull()
+            val boards=runCatching{AlertData.fetch(query,live,this)}.getOrNull()
             ui.post{
                 if(generation!=token||plan==null)return@post
                 if(boards==null)update(c.boardTitle(),"情報を取得できません。再確認中…")
@@ -206,7 +275,7 @@ class RideService:Service(){
         val match=if(prior==null)options.firstOrNull{it.key==pinned} else board.match(prior,aboard,now)
         if(board.failed&&board.rows.isEmpty()&&board.riding.isEmpty()){
             link=link.copy(unavailable=true)
-            selected=prior?.at(now)
+            selected=if(aboard)prior?.onBoardAt(now) else prior?.at(now)
             if(aboard&&selected!=null){show(now,true);return}
             update(c.boardTitle(),"情報を取得できません。再確認中…")
             return
@@ -230,7 +299,7 @@ class RideService:Service(){
                 resetLink();baseline=null
                 if(match==null&&prior.depart>=minute(now)&&newer!=null)alarm(NoticeEvent("表示する便を変更しました",newer.summary()))
             }
-        }else selected=match?:prior?.at(now)
+        }else selected=match?.takeIf{it.delayKnown||it.cancelled||it.validLocation()}?:prior?.onBoardAt(now)?:match
         val t=selected
         if(t==null){
             update(c.boardTitle(),"条件に合う列車を確認できません")
@@ -291,7 +360,7 @@ class RideService:Service(){
                 RailNotice.event(this,43,event,if(p.vibrationOnly)RailNotice.EXIT else RailNotice.SOUND)
                 state.put("arrive:$index",true)
             }
-            if(!offline&&!transfer&&until!=null&&until< -2&&(!card.train.validLocation()||stopsLeft(c,loc)==0))end()
+            if(!offline&&!transfer&&now-aboardAt>2*MINUTE&&until!=null&&until< -2&&(!card.train.validLocation()||stopsLeft(c,loc)==0))end()
             // A missed tap must not end guidance or silently mark the rider aboard.
             if(c.to==null&&now-aboardAt>=30*MINUTE)end()
         }
@@ -320,6 +389,11 @@ class RideService:Service(){
                 .put("ask",c.confirm?.summary()).put("missed",link.missed?.timeText())
                 .put("estimate",c.estimated).put("viaEstimate",!c.train.delayKnown||c.train.estimated)
         }
+        persist(System.currentTimeMillis())
+        info.put("undo",undo.isNotEmpty())
+        if(p!=null)info.optJSONArray("legs")?.objects()?.forEachIndexed{i,leg->
+            records[i]?.let{leg.put("taken",it.timeText()+"　"+it.destination())}
+        }
         snapshot=info
         val n=RailNotice.live(this,title,body,aboard,c?.change!=null||c?.confirm!=null,
             if(c?.switching==true)c.change?.let{hm(it.depart)}.orEmpty() else chip,progress,card)
@@ -327,6 +401,7 @@ class RideService:Service(){
     }
     private fun end(){
         generation++;ui.removeCallbacksAndMessages(null)
+        RideJournal.finish(this)
         plan=null;running=false;snapshot=null;activePlan=null
         RailNotice.manager(this).cancel(43)
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()

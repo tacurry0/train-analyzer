@@ -92,14 +92,17 @@ object RailApi {
             connection.connectTimeout=2600
             connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/2.1")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/2.2")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
     @Volatile private var retryNewApiAt=0L
     @Volatile private var retryStationAt=0L
-    fun load(c:Config):Result {
+    fun load(c:Config,journal:android.content.Context?=null):Result {
+        fun observe(feed:JSONObject){
+            if(journal!=null)runCatching{RideJournal.observe(journal,c.section(),feed)}
+        }
         val root=if(c.limit>3||System.currentTimeMillis()<retryNewApiAt)null else try {
             JSONObject(get("widget?"+c.query()))
         } catch(e:java.io.IOException) {
@@ -108,6 +111,7 @@ object RailApi {
             null
         }
         if(root!=null && root.has("threshold") && root.has("rows") && root.has("kinds")) {
+            observe(root)
             return Result(select(c,root.getJSONArray("rows").objects(),System.currentTimeMillis()),
                 root.getJSONArray("kinds").strings(),failed=root.optString("unavailable")=="live")
         }
@@ -115,6 +119,7 @@ object RailApi {
             val station=runCatching{JSONObject(get("station?line="+c.line.id+"&from="+c.from+"&dir="+c.dir))}
                 .onFailure{if(it.message=="HTTP 404")retryStationAt=System.currentTimeMillis()+300000}.getOrNull()
             if(station?.has("rows")==true&&station.optString("unavailable")!="table"){
+                observe(station)
                 val rows=station.getJSONArray("rows").objects()
                 return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.optString("kind")}.distinct(),
                     failed=station.optString("unavailable")=="live")
@@ -136,6 +141,7 @@ object RailApi {
             jobs.mapNotNull { runCatching { it.get() }.getOrNull() }.filter { it.optString("unavailable")!="table" }
         } finally { pool.shutdownNow() }
         check(bodies.isNotEmpty())
+        bodies.forEach(::observe)
         val rows=bodies.flatMap { it.getJSONArray("rows").objects() }
             .filter { c.to==null || !it.optBoolean("approx") }
             .distinctBy { listOf(it.optString("number"),it.optString("time"),it.optString("kind"),it.optString("end")) }

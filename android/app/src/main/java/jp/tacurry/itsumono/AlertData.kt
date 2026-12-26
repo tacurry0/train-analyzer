@@ -20,7 +20,7 @@ data class BoardFeed(val rows:List<Departure>,val riding:List<Departure> = empty
 }
 object AlertData {
     private val requests=Executors.newFixedThreadPool(6)
-    fun fetch(plan:AlertPlan,live:Boolean=false):List<BoardFeed> {
+    fun fetch(plan:AlertPlan,live:Boolean=false,journal:android.content.Context?=null):List<BoardFeed> {
         val watch=plan.type==AlertKind.MORNING&&!live
         val legs=if(watch)plan.legs+plan.morning.alt else plan.legs
         fun direction(c:Config):BoardFeed{
@@ -36,12 +36,13 @@ object AlertData {
         }
         val jobs=legs.map{c->requests.submit<BoardFeed> {
             if(watch&&c.to==null)direction(c) else if(c.to==null){
-                val d=RailApi.load(c.copy(ready=0,walk=if(live)0 else c.walk,limit=3))
+                val d=RailApi.load(c.copy(ready=0,walk=if(live)0 else c.walk,limit=3),journal)
                 BoardFeed(d.trains,failed=d.failed)
             }else{
                 val from=if(c.line.loop&&c.from==0&&c.dir<0)c.line.stops.lastIndex else c.from
                 val to=if(c.line.loop&&c.to==0&&c.dir>0)c.line.stops.lastIndex else c.to
-                val root=JSONObject(RailApi.get("departures?line=${c.line.id}&from=$from&to=$to"))
+                val root=JSONObject(RailApi.get("departures?line=${c.line.id}&from=$from&to=$to"+if(journal!=null)"&history=180" else ""))
+                if(journal!=null)RideJournal.observe(journal,c.section(),root)
                 val now=System.currentTimeMillis()
                 check(root.optString("unavailable")!="table" && root.optLong("ts",now)>now-900000)
                 fun list(field:String):List<Departure>{

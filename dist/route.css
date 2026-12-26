@@ -379,3 +379,11 @@ body:not(.riding) .miniTrip,.wide :is(#journeyTools,#onTrip,#timeHint){display:n
 .rideTools button{font-size:.9rem}
 #ridePanel details{margin-top:10px;color:var(--muted)}
 #onTrip,.miniTrip{padding-right:12%;overflow-wrap:anywhere}
+
+#catchup{display:flex;justify-content:space-between;gap:12px;align-items:center}
+#catchup button,.segmentEdit{padding:10px 6px;color:var(--action);font-size:.95rem;min-height:44px}
+.segmentEdit{display:block;text-align:left;width:100%;border-top:1px solid var(--line)}
+.tripFocus #catchup,.wide #catchup{display:none}
+.ride.previousTrain:not(.picked){background:#141a21;color:#b5c1d1}
+.pastTag{color:#c5d5e3;font-size:12px}
+.pastSelect{min-height:42px;width:100%;color:#b2d4ff;font-weight:bold;background:#162338}

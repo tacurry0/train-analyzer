@@ -5,7 +5,8 @@ function identify(t,day){
 }
 function estimate(source,day,now){
  const t=source.at&&source.until>now?source:{...source,delay:null,at:null,seconds:null,loc:'位置未確認'};
- const offset=Number.isSafeInteger(t.delay)&&t.delay>0?t.delay:0;
+ const offset=Number.isSafeInteger(t.delay)&&t.delay>=0?t.delay:
+  source.past&&Number.isSafeInteger(source.pastDelay)?Math.max(0,source.pastDelay):0;
  const depart=t.time+offset;
  const arrive=Number.isInteger(t.arrival)&&t.arrival>=t.time?t.arrival+offset:null;
  return {...t,depart,arrive,id:identify(t,day)};
@@ -26,7 +27,7 @@ export function observations(part,now=Date.now()){
 // Times are minutes on the service day, including hours after midnight.
 export function connections(parts,choices=[],now=Date.now(),buffer=0){
  const day=service(now);
- let threshold=day.minute,prevArrive=null,nextExpiry=Infinity;
+ let threshold=parts[0]?.since??day.minute,prevArrive=null,nextExpiry=Infinity;
  const stages=parts.map((part,index)=>{
   const after=threshold,rows=[],choice=choices[index];
   const key=typeof choice==='string'?choice:choice?.id;
@@ -47,7 +48,7 @@ export function connections(parts,choices=[],now=Date.now(),buffer=0){
    }
    // An explicitly selected first train remains the reference after boarding.
    // Use a live in-transit match when available and discard expired delays.
-   if(!revoked&&index===0&&choice?.id&&!rows.some(t=>t.id===key)){
+   if(!revoked&&part.since==null&&index===0&&choice?.id&&!rows.some(t=>t.id===key)){
     const live=current.find(t=>identify(t,day)===key);
     const source=live||choice;
     const t=estimate(source,day,now);

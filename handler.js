@@ -1,7 +1,7 @@
 export default {
  async fetch(req,env,ctx){
   const path=new URL(req.url).pathname;
-  if(path==='/api/capabilities')return Response.json({version:2,ride:1,widget:true,station:true,train:true,android:androidReady(env)},{headers:{'Cache-Control':'no-store'}});
+  if(path==='/api/capabilities')return Response.json({version:2,ride:1,history:180,widget:true,station:true,train:true,android:androidReady(env)},{headers:{'Cache-Control':'no-store'}});
   if(path==='/api/android/config'&&req.method==='GET')return androidConfig(req,env);
   if(path==='/api/android/alerts'&&['POST','DELETE'].includes(req.method))return androidAlerts(req,env);
   if(path==='/api/station')return stationBoard(req,env);

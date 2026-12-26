@@ -42,13 +42,14 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        kotlin.concurrent.thread{RideJournal.prune(applicationContext)}
         Boards.migrate(this)
         AlertTimer.reschedule(this)
         CloudAlerts.sync(this)
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/2.1"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/2.2"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -88,6 +89,12 @@ class MainActivity : Activity() {
                             openTab(target,Intent(this@MainActivity,target).putExtra("entry",u.path))
                         }
                         "/android-trip"->trip()
+                        "/android-journeys"->if(r.hasGesture())RidePicker(this@MainActivity).archive()
+                        "/android-choose"->if(r.hasGesture()){
+                            val leg=u.getQueryParameter("leg")?.toIntOrNull()
+                            RidePicker(this@MainActivity).active(leg)
+                        }
+                        "/android-pick"->if(r.hasGesture())pickFromBoard()
                         "/android-trip-action"->{
                             val command=u.getQueryParameter("action")
                             if(r.hasGesture()&&RideService.running&&command in setOf("transfer","next","undo","aboard"))
@@ -103,6 +110,9 @@ class MainActivity : Activity() {
                     return true
                 }
                 override fun onPageFinished(v:WebView,url:String){
+                    if(!RideService.running&&RideJournal.active(this@MainActivity)!=null){
+                        beginRide(Intent(this@MainActivity,RideService::class.java).setAction("resume"))
+                    }
                     openRide(intent)
                     val initial=intent.getStringExtra("tab")
                     if(initial!=null){
@@ -113,6 +123,21 @@ class MainActivity : Activity() {
                 override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse? {
                     val u=r.url
                     if(u.scheme!="https"||u.host!="train-analyzer.tacurry.workers.dev"||u.port!=-1||r.method!="GET")return null
+                    if(u.path in setOf("/api/departures","/api/station")&&u.getQueryParameter("history")=="180"){
+                        val id=u.getQueryParameter("line")?:return null
+                        val from=u.getQueryParameter("from")?.toIntOrNull()?:return null
+                        val to=u.getQueryParameter("to")?.toIntOrNull()
+                        val dir=u.getQueryParameter("dir")?.toIntOrNull()
+                        if(!id.matches(Regex("[A-Za-z0-9._-]{1,90}"))||from !in 0..999)return null
+                        val pair=u.path=="/api/departures"
+                        if(pair&&to==null||!pair&&dir!=1&&dir!= -1)return null
+                        val key=id+"/"+from+"/"+(if(pair)to.toString() else "dir"+dir)
+                        return runCatching{
+                            val raw=RailApi.get(u.path!!.removePrefix("/api/")+"?"+u.encodedQuery)
+                            val body=RideJournal.observe(applicationContext,key,JSONObject(raw))
+                            WebResourceResponse("application/json","utf-8",body.toString().byteInputStream())
+                        }.getOrNull()
+                    }
                     val file=when(val p=u.path){"/"->"route.html";else->p?.removePrefix("/")?:return null}
                     if(!file.matches(Regex("[a-zA-Z0-9.-]+\\.(js|html|css|webmanifest|png)")))return null
                     val mime=when(file.substringAfterLast('.')){
@@ -139,6 +164,60 @@ class MainActivity : Activity() {
         TrainWidgetProvider.refreshAll(this)
     }
 
+    private var pendingRide:Intent?=null
+    internal fun beginRide(i:Intent){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            pendingRide=i
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),97)
+            return
+        }
+        if(!RailNotice.allowed(this,RailNotice.LIVE))return toast("設定から移動中の通知を許可してください")
+        runCatching{startForegroundService(i)}.onFailure{toast("移動案内を開始できませんでした");return}
+        if(i.hasExtra("train"))web.evaluateJavascript("window.trainPicked?.()",null)
+        web.postDelayed({web.removeCallbacks(monitor);web.post(monitor)},300)
+    }
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
+        super.onRequestPermissionsResult(code,permissions,results)
+        if(code==97){
+            val task=pendingRide;pendingRide=null
+            if(task!=null&&results.firstOrNull()==0)beginRide(task) else toast("案内には通知の許可が必要です")
+        }
+    }
+    private fun pickFromBoard(){
+        web.evaluateJavascript("window.trainPickData?.()"){raw->
+            if(isFinishing||isDestroyed)return@evaluateJavascript
+            runCatching{
+                val value=JSONObject(raw)
+                val board=value.optJSONObject("board")
+                val p=if(board!=null){
+                    val l=Line(board.getJSONObject("line"))
+                    val from=board.getInt("from")
+                    val dir=board.getInt("dir")
+                    require(l.id.matches(Regex("[A-Za-z0-9._-]{1,90}"))&&from in l.stops.indices&&dir in listOf(1,-1))
+                    val leg=Config(l,from,dir)
+                    AlertPlan(0,leg.boardTitle(),listOf(leg))
+                }else{
+                    RouteChoices.update(value.getJSONObject("route").toString())
+                    require(RouteChoices.hasCurrent)
+                    val route=RouteChoices.available.first()
+                    AlertPlan(0,route.title,route.legs,transfer=RouteChoices.minimum,route=true)
+                }
+                val pos=value.getInt("leg")
+                val leg=p.legs[pos]
+                val row=value.optJSONObject("train")
+                val seed=row?.let{
+                    val t=select(leg,listOf(it),System.currentTimeMillis(),0).firstOrNull()
+                    val old=it.optInt("pastDelay",-1)
+                    if(t!=null&&!t.delayKnown&&old in 0..240)t.copy(depart=t.time+old,arrival=t.arrival?.plus(old),estimated=true) else t
+                }
+                val saved=RideJournal.active(this)
+                val active=saved?.let{AlertPlan.decode(it.optString("plan"))}
+                val same=active!=null&&active.legs.map{it.section()}==p.legs.map{it.section()}
+                if(same)RidePicker(this).pick(active!!,pos,value.getInt("clock"),saved,seed)
+                else RidePicker(this).pick(p,pos,value.getInt("clock"),null,seed)
+            }.onFailure{toast("駅と経路を選んでください")}
+        }
+    }
     private var requestedKind:String?=null
     private fun openTab(target:Class<*>,launch:Intent){
         web.evaluateJavascript("window.trainNotificationRoutes?.()"){json->
@@ -166,18 +245,18 @@ class MainActivity : Activity() {
     private fun openRide(i:Intent){
         val action=i.getStringExtra("ridePanel")?:return
         i.removeExtra("ridePanel")
-        trip(action=="alarm")
+        if(action=="pick")RidePicker(this).active() else trip(action=="alarm")
     }
     private fun trip(alarmOnly:Boolean=false){
         val data=RideService.snapshot?:return
-        val choices=linkedMapOf<String,String>()
+        val choices=linkedMapOf("区間・便を変更" to "pick")
         if(!data.optBoolean("aboard")){choices["乗車した"]="aboard";if(data.optBoolean("next"))choices["次の便"]="next"}
         else{
             if(data.optBoolean("transfer")||data.optBoolean("confirm"))choices["乗り換えた"]="transfer"
             if(data.optBoolean("confirm"))choices["まだ乗っていない"]="next"
             else if(data.optBoolean("next"))choices["次の便"]="next"
-            choices[if(data.optInt("index")==0)"乗車を取り消す" else "乗り換えを取り消す"]="undo"
         }
+        if(data.optBoolean("undo"))choices["ひとつ前に戻す"]="undo"
         if(data.has("changeAt"))choices[data.optString("changeAt")+"の最低乗換時間　"+data.optInt("minimum")+"分"]="buffer"
         val modes=listOf(0,1,2,5)
         val labels=arrayOf("オフ","1駅前","2駅前","5分前")
@@ -201,6 +280,7 @@ class MainActivity : Activity() {
             setOnClickListener{
                 dialog.dismiss()
                 if(cmd=="alarm")AlertDialog.Builder(this@MainActivity).setTitle("降車アラーム").setItems(labels){_,i->send(cmd,modes[i])}.show()
+                else if(cmd=="pick")RidePicker(this@MainActivity).active()
                 else if(cmd=="buffer"){
                     val times=listOf(-1,0,2,3,4,5,6,7,8,10,12,15,20)
                     AlertDialog.Builder(this@MainActivity).setTitle(data.optString("changeAt")+"の最低乗換時間")

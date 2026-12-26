@@ -80,21 +80,25 @@ object RailNotice {
     private fun tripIntent(c:Context,alarm:Boolean)=PendingIntent.getActivity(c,if(alarm)3201 else 3200,
         Intent(c,MainActivity::class.java).putExtra("ridePanel",if(alarm)"alarm" else "trip")
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),FLAGS)
+    private fun picker(c:Context)=PendingIntent.getActivity(c,3202,
+        Intent(c,MainActivity::class.java).putExtra("ridePanel","pick")
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),FLAGS)
     @JvmOverloads fun live(c:Context,title:String,body:String,aboard:Boolean,transfer:Boolean,chip:String,progress:Int?=null,card:RideCard?=null):Notification{
         val builder=base(c,LIVE,title,body,TimeUnit.HOURS.toMillis(2)).setOngoing(true)
             .setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_NAVIGATION)
         if(!aboard){
-            builder.action("次の便",RideService.pending(c,0,"next"))
+            builder.action("便を変更",picker(c))
             builder.action("乗車した",RideService.pending(c,0,"aboard"))
         }else if(transfer){
-            if(card?.confirm!=null)builder.action("未乗車",RideService.pending(c,0,"next"))
-            else if(card?.following!=null)builder.action("次の便",RideService.pending(c,0,"next"))
+            builder.action(if(card?.confirm!=null)"別の便" else "便を変更",picker(c))
             builder.action("乗り換えた",RideService.pending(c,0,"transfer"))
         }else if(card?.leg?.to!=null&&card.next==null){
+            builder.action("便を変更",picker(c))
             builder.action("降車アラーム",tripIntent(c,true))
-        }else builder.action("更新",RideService.pending(c,0,"refresh"))
+        }else builder.action("便を変更",picker(c))
         builder.setContentIntent(tripIntent(c,false))
-        builder.action("終了",RideService.pending(c,0,"end"))
+        if(card?.confirm!=null)builder.action("未乗車",RideService.pending(c,0,"next"))
+        else builder.action("終了",RideService.pending(c,0,"end"))
         // Android promotion requires a system template. Never attach custom views to it.
         if(card!=null&&!AlertStore.prefs(c).getBoolean("nativeRide",false)){
             NoticeLayout.ride(c,builder,card)

@@ -6,7 +6,7 @@ class RideCard internal constructor(
     connection:Departure?, impact:TripImpact?, now:Long, val offline:Boolean,
     internal val link:RideLink=RideLink(),val minimum:Int=3
 ){
-    val train=raw.at(now)
+    val train=if(aboard)raw.onBoardAt(now) else raw.at(now)
     val confirm=link.confirm?.takeUnless{offline||link.unavailable}
     val change=if(offline||link.unavailable||next==null)null else confirm?:connection?.at(now)?.takeUnless{it.cancelled}
     private val arrival=if(offline||link.unavailable||confirm!=null)null else impact

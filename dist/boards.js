@@ -24,7 +24,7 @@ let legacyUntil=0;
 export async function loadBoard(b,signal){
  const {line,from,dir}=b;
  if(Date.now()>=legacyUntil){
-  const r=await fetch('./api/station?'+new URLSearchParams({line:line.id,from,dir}),{signal,cache:'no-store'});
+  const r=await fetch('./api/station?'+new URLSearchParams({line:line.id,from,dir,history:180}),{signal,cache:'no-store'});
   if(r.ok)return r.json();
   if(r.status!==404)throw Error();
   legacyUntil=Date.now()+300000;
@@ -36,7 +36,7 @@ export async function loadBoard(b,signal){
  const targets=loop?[ids[0]]:[...new Set([ids[0],major,ids.at(-1)].filter(Number.isInteger))];
  const parts=await Promise.all(targets.map(async to=>{
   try{
-   const r=await fetch('./api/departures?'+new URLSearchParams({line:line.id,from,to}),{signal,cache:'no-store'});
+   const r=await fetch('./api/departures?'+new URLSearchParams({line:line.id,from,to,history:180}),{signal,cache:'no-store'});
    const data=await r.json();
    if(r.ok&&Array.isArray(data.rows)&&data.unavailable!=='table')return data;
   }catch{}
@@ -49,7 +49,9 @@ export async function loadBoard(b,signal){
   const key=[t.number,t.time,t.kind,t.end].join('/');
   if(!map.has(key)||map.get(key).at<t.at)map.set(key,{...t,arrival:null});
  }
- return {...ok[0],rows:[...map.values()],legacy:true};
+ return {...ok[0],rows:[...map.values()],legacy:true,
+  past:ok.flatMap(x=>x.past||[]),inTransit:ok.flatMap(x=>x.inTransit||[])};
+
 }
 // Calculate the earliest possible final arrival for every first-leg departure.
 // Each successive service is ranked by final arrival, including overtaking trains.
@@ -89,9 +91,32 @@ export function baseline(parts,first,now,buffer){
  return chosen;
 }
 
+// Keep the observation clock real even when the requested boarding time is in the past.
+export function withPast(part,now,since){
+ if(!part?.rows||service(part.ts).ymd!==service(now).ymd)return part;
+ const minute=service(now).minute;
+ const map=new Map();
+ for(const t of [...(part.past||[]),...(part.inTransit||[]),...part.rows]){
+  const key=[t.time,t.number,t.end].join('/');
+  const live=t.until>now&&t.at;
+  const delay=live?t.delay:t.pastDelay;
+  if(t.time+(Number.isInteger(delay)?delay:0)<minute-180)continue;
+  const past=t.time+(Number.isInteger(delay)?delay:0)<minute||(part.inTransit||[]).includes(t);
+  if(!live&&past&&t.wasCancelled)continue;
+  const existing=map.get(key);
+  if(existing?.until>now&&!live)continue;
+  map.set(key,{...t,past});
+ }
+ return {...part,since:Math.max(180,minute-180,since),rows:[...map.values()]};
+}
 // Only keep departures with a feasible path to the destination for deadline searches.
 export function searchBoards(parts,now,buffer,mode,time){
  if(mode==='now'||!parts.length)return parts;
+ const minute=service(now).minute;
+ if((mode==='depart'||mode==='arrive')&&time<=minute){
+  if(time<minute-180)return parts.map(b=>b?.rows?{...b,rows:[],outOfRange:true}:b);
+  parts=parts.map(b=>withPast(b,now,mode==='depart'?time:minute-180));
+ }
  if(mode==='depart'){
   const ids=new Set(connections([parts[0]],[],now).stages[0].rows.filter(t=>t.depart>=time).map(t=>t.number+'|'+t.time+'|'+t.end));
   return parts.map((b,i)=>i||!b?.rows?b:{...b,rows:b.rows.filter(t=>ids.has(t.number+'|'+t.time+'|'+t.end))});
