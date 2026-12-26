@@ -387,3 +387,14 @@ body:not(.riding) .miniTrip,.wide :is(#journeyTools,#onTrip,#timeHint){display:n
 .ride.previousTrain:not(.picked){background:#141a21;color:#b5c1d1}
 .pastTag{color:#c5d5e3;font-size:12px}
 .pastSelect{min-height:42px;width:100%;color:#b2d4ff;font-weight:bold;background:#162338}
+
+/* No station or destination is assumed on first launch. */
+.place input:placeholder-shown+.clear{display:none}
+#stationHead>.heading[hidden]+#stationForm{margin-top:20px;grid-template-columns:minmax(0,1fr) 72px}
+#stationHead>.heading[hidden]+#stationForm label{font-size:20px;color:var(--ink);margin-bottom:12px}
+#stationForm input,#stationForm .primary{height:48px}
+#stationForm input{border-color:var(--line);background:var(--panel);color:var(--ink)}
+#stationForm .suggestions{width:100%;margin-top:5px}
+#quickSearch h3{color:var(--muted);font-size:14px;margin:20px 0 4px}
+#quickSearch button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
+#quickSearch button span{font-size:22px;color:var(--muted)}

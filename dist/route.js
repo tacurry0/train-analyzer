@@ -1,4 +1,5 @@
 import {atStation,loadBoard,fastest,baseline,searchBoards,withPast} from './boards.js';
+import {savedChoices,legacyStation} from './startup.js';
 import {position} from './position.js';
 import {connections,observations} from './connection.js';
 import {canon,makeGraph} from './network.js';
@@ -42,6 +43,7 @@ function inputBox(id,title){
  input.id=id+'Text';label.htmlFor=input.id;input.placeholder='駅名を入力';input.autocomplete='off';input.spellcheck=false;input.maxLength=45;
  list.id=id+'Menu';list.hidden=true;list.setAttribute('role','listbox');
  input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
+ input.enterKeyHint='search';
  const clear=btn('×',()=>{input.value='';input.focus();show()},'clear');clear.setAttribute('aria-label',title+'をクリア');
  host.className='place';host.append(label,input,clear,list);
  let options=[],cursor=-1;
@@ -49,6 +51,7 @@ function inputBox(id,title){
  function choose(i){if(!options[i])return;input.value=options[i].name;close();$('alert').textContent='';input.blur();if(id==='stationInput')enterStation(options[i].key)}
  function show(){
   if(!graph)return;
+  if(!input.value.trim()){options=[];list.replaceChildren();close();return}
   cursor=-1;options=graph.suggest(input.value);
   list.replaceChildren();
   options.forEach((s,i)=>{
@@ -79,12 +82,16 @@ function inputBox(id,title){
 }
 let stationMode=false,stationKey='',boards=[],prefs={},stationFav=read('stations',[]),chron=false,ranking=false;
 let stationSeq=0,stationAbort,stationTick,stationExpiry;
-const stationBox=inputBox('stationInput','駅名');
+function savedSearches(){
+ return savedChoices({station:read('station',''),stationPicked:read('stationPicked',false),last:read('last',null),
+  recent:read('recent',[]),stations:stationFav,favorites:bookmarks,routine:read('routine',{}),stationPrefs:read('prefs-'+legacyStation,{})});
+}
+const stationBox=inputBox('stationInput','駅を検索');
 const aBox=inputBox('origin','乗車駅'),bBox=inputBox('destination','降車駅'),viaBox=inputBox('mid','乗換駅');
 function viaMode(on){$('mid').hidden=$('del').hidden=!on;$('add').hidden=on;if(!on)viaBox.input.value=''}
 $('add').onclick=()=>{viaMode(true);viaBox.input.focus()};
 $('del').onclick=()=>viaMode(false);
-$('swap').onclick=()=>{[aBox.input.value,bBox.input.value]=[bBox.input.value,aBox.input.value];if(graph)lookup()};
+$('swap').onclick=()=>{[aBox.input.value,bBox.input.value]=[bBox.input.value,aBox.input.value];if(graph&&aBox.resolve()&&bBox.resolve())lookup()};
 function fail(text){$('alert').textContent=text}
 function fill(q){setWhen(q);aBox.input.value=name(q.a);bBox.input.value=name(q.b);viaMode(!!q.via);if(q.via)viaBox.input.value=name(q.via)}
 const native=new URLSearchParams(location.search).get('android')==='1' && navigator.userAgent.includes('TrainAnalyzer/');
@@ -160,7 +167,7 @@ $('widgets').onclick=()=>{
  else $('widgetHelp').showModal();
 };
 document.querySelector('.logo').onclick=e=>{e.preventDefault();$('home').click()};
-$('home').onclick=()=>{if(stationMode)$('stationForm').hidden=true;else if(selected)editRoute(false);window.scrollTo(0,0)};
+$('home').onclick=()=>{if(stationMode&&stationKey)$('stationForm').hidden=true;else if(selected&&!stationMode)editRoute(false);window.scrollTo(0,0)};
 async function fullscreen(on){
  document.body.classList.toggle('wide',on);
  $('wide').setAttribute('aria-pressed',String(on));
@@ -177,7 +184,7 @@ window.trainBack=()=>{
  const d=document.querySelector('dialog[open]:focus-within')||Array.from(document.querySelectorAll('dialog[open]')).at(-1);
  if(d)d.close();
  else if(document.body.classList.contains('wide'))fullscreen(false);
- else if(stationMode&&!$('stationForm').hidden)$('stationForm').hidden=true;
+ else if(stationMode&&stationKey&&!$('stationForm').hidden)$('stationForm').hidden=true;
  else if(!$('choices').hidden)$('choices').hidden=true;
  else if(selected&&!$('editor').hidden)editRoute(false);
  else return false;
@@ -235,7 +242,7 @@ function fillChoiceSummaries(){
  });
 }
 function pick(index){
- ranking=false;stop();expanded.clear();trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',cleanQuery(selected));remember({ ...selected,description:planText(legs)});
+ ranking=false;stop();expanded.clear();trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',{...cleanQuery(selected),picked:true});remember({ ...selected,description:planText(legs)});
  openInfo.clear();
  $('trip').replaceChildren(document.createTextNode(name(selected.a)),el('span','→'),document.createTextNode(name(selected.b)));$('pin').hidden=false;pinLabel();
  $('choices').hidden=true;
@@ -294,7 +301,7 @@ function listSaved(){
  for(const q of bookmarks)add(q,bookmarks);
  if(native)box.append(btn('移動履歴　›',()=>location.href='/android-journeys','outline'));
  if(!box.children.length)box.append(el('p','駅の ☆ や経路の保存マークで追加できます。'));
- const history=read('recent',[]);
+ const history=savedSearches().recent;
  if(history.length){
   const cap=el('h3','最近見た駅・経路');
   cap.append(btn('履歴を消す',()=>{save('recent',[]);listSaved()}));box.append(cap);
@@ -302,6 +309,9 @@ function listSaved(){
  }
 }
 $('saved').onclick=()=>{if(!graph)return;listSaved();$('favorites').showModal()};
+$('favorites').addEventListener('close',()=>{
+ if(stationMode ? !stationKey : !selected)quickSearch();
+});
 function updateClock(){
  const stamps=activeRows.map(d=>d?.ts).filter(Number.isFinite);
  $('clock').textContent=stamps.length?jst(Math.min(...stamps)).hm+' 更新':'';
@@ -710,19 +720,24 @@ async function init(){
    const d=el('details'),sum=el('summary');sum.append(chip(l));d.append(sum,el('p',l.stops.map(s=>s[1]).join('・')));$('lineList').append(d);
   });
   const query=new URLSearchParams(location.search),entry=canon(query.get('station')),dest=canon(query.get('dest'));
-  const q=read('last',null);
+  const {station,last:q}=savedSearches();
   $('go').disabled=false;
   if(!entry&&applyRoutine())return;
-  if(graph.stations.has(entry)){if(graph.stations.has(dest)&&graph.search(entry,dest,'').length)lookup({a:entry,b:dest,via:canon(query.get('via')),id:query.get('path')||''});else enterStation(entry);return}
+  if(graph.stations.has(entry)){
+   if(graph.stations.has(dest))lookup({a:entry,b:dest,via:canon(query.get('via')),id:query.get('path')||''});
+   if(!legs.length)enterStation(entry);
+   return;
+  }
   if(read('view',q?'route':'station')==='station'){
-   const key=read('station',q?.a||'国分寺');
-   enterStation(graph.stations.has(key)?key:graph.stations.keys().next().value);
+   if(graph.stations.has(station))enterStation(station);
+   else openSearch(true);
    return;
   }
   if(jrRoute(q))lookup(q);
-  if(!legs.length)lookup(graph.stations.has('国分寺')?{a:'国分寺',b:'三鷹'}:{a:lines[0].keys[0],b:lines[0].keys[1]});
+  if(!legs.length)openSearch(false);
   if(!jr)$('lineInfo').textContent+=' JRの路線情報は未取得です。';
  }catch{
+  $('editor').hidden=false;
   fail('路線を取得できません。再読み込みしてください。');$('trip').textContent='路線情報なし';$('lineInfo').textContent='未取得';
   $('chooser').replaceChildren(btn('再読み込み',()=>location.reload()));
  }
@@ -828,19 +843,23 @@ function timePair(old,next,approx=false){
  }
  node.append(el('time',hm(next)));return node;
 }
-function tabs(){
+function tabs(ready=true){
  $('byStation').setAttribute('aria-pressed',stationMode);
  $('byRoute').setAttribute('aria-pressed',!stationMode);
  $('stationHead').hidden=$('chronological').hidden=!stationMode;
- document.querySelector('.summary').hidden=stationMode;
+ $('stationHead').querySelector('.heading').hidden=!ready;
+ document.querySelector('.summary').hidden=stationMode||!ready;
+ document.querySelector('.display').hidden=$('wide').hidden=!ready;
+ $('quickSearch').hidden=true;
+ if(!ready&&document.body.classList.contains('wide'))fullscreen(false);
  $('legs').classList.toggle('stationList',stationMode);
  $('arrivalHero').hidden=true;$('catchup').hidden=true;$('journeyTools').hidden=$('timeHint').hidden=$('quality').hidden=true;
  $('stationForm').hidden=true;
  save('view',stationMode?'station':'route');
 }
-function leaveStation(){
+function leaveStation(ready=true){
  stationMode=false;stationSeq++;stationAbort?.abort();clearTimeout(stationTick);clearTimeout(stationExpiry);
- tabs();controls();
+ tabs(ready);controls();
 }
 function toggleFav(key){
  stationFav=stationFav.includes(key)?stationFav.filter(k=>k!==key):[key,...stationFav];
@@ -861,27 +880,69 @@ $('stationForm').onsubmit=e=>{
  e.preventDefault();const k=stationBox.resolve();
  if(k)enterStation(k);else stationBox.input.focus();
 };
+function quickSearch(){
+ const host=$('quickSearch'),seen=new Set();
+ host.replaceChildren();
+ const groups=[['お気に入り',stationMode?stationFav.map(station=>({station})):bookmarks],
+  ['最近の検索',savedSearches().recent]];
+ for(const [title,items] of groups){
+  const buttons=[];
+  for(const q of items){
+   if(stationMode ? !graph.stations.has(q.station) : !jrRoute(q))continue;
+   const key=q.station||q.id||label(q);
+   if(seen.has(key))continue;
+   seen.add(key);
+   const button=btn(stationMode?name(q.station)+'駅':label(q),()=>stationMode?enterStation(q.station):lookup(q));
+   button.append(el('span','›'));
+   buttons.push(button);
+   if(buttons.length===5)break;
+  }
+  if(buttons.length)host.append(el('h3',title),...buttons);
+ }
+ host.hidden=!host.childElementCount;
+}
+function openSearch(station,from=''){
+ legs=[];selected=null;activeRows=[];shown=[];trainChoices=[];
+ $('legs').replaceChildren();$('chooser').replaceChildren();$('choices').hidden=true;
+ $('pin').hidden=$('change').hidden=true;
+ fail('');
+ if(station){
+  stationMode=true;stationKey='';boards=[];stationBox.input.value='';
+  editRoute(false);tabs(false);$('stationForm').hidden=false;
+ }else{
+  leaveStation(false);fill({a:from,b:''});editRoute(true);
+ }
+ quickSearch();syncRide();
+}
 $('byStation').onclick=()=>{
  if(!graph)return;
- if(stationMode)return $('stationTitle').click();
- const key=selected?.a||read('station','国分寺');
- enterStation(graph.stations.has(key)?key:graph.stations.keys().next().value);
+ if(stationMode){
+  if(stationKey)$('stationTitle').click();
+  else stationBox.input.focus();
+  return;
+ }
+ const key=selected?.a||savedSearches().station;
+ if(graph.stations.has(key))enterStation(key);
+ else openSearch(true);
 };
 $('byRoute').onclick=()=>{
  if(!graph)return;
- if(!stationMode)return editRoute($('editor').hidden);
- const old=read('last',null);
+ if(!stationMode){
+  if(selected)editRoute($('editor').hidden);
+  else (aBox.resolve()?bBox:aBox).input.focus();
+  return;
+ }
+ const old=savedSearches().last;
  if(jrRoute(old)&&old.a===stationKey)return lookup(old);
- leaveStation();legs=[];selected=null;activeRows=[];controls();
- $('legs').replaceChildren();$('chooser').replaceChildren();$('choices').hidden=true;
- $('trip').textContent='目的地を選択';$('pin').hidden=$('change').hidden=true;
- fill({a:stationKey,b:''});editRoute(true);bBox.input.focus();
+ openSearch(false,stationKey);
+ (stationKey?bBox:aBox).input.focus();
 };
 $('chronological').onclick=()=>{chron=!chron;save('chron',chron);drawStation()};
 function enterStation(key){
  if(!graph.stations.has(key))return;
+ fail('');
  cancelRefresh?.abort();epoch++;busy=false;stop();clearTimeout(autoTimer);clearTimeout(expiryTimer);
- stationMode=true;stationKey=key;remember({station:key});save('station',key);
+ stationMode=true;stationKey=key;remember({station:key});save('station',key);save('stationPicked',true);
  chron=read('chron',false);prefs=read('prefs-'+key,{});
  stationBox.close();stationBox.input.value=name(key);editRoute(false);tabs();star();
  $('stationTitle').textContent=name(key)+'駅 ⌄';
@@ -930,6 +991,7 @@ function boardMenu(b){
  action('この方面を非表示',()=>setPref(b,'hide'));
 }
 async function refreshStation(){
+ if(!stationKey)return;
  stationAbort?.abort();clearTimeout(stationTick);clearTimeout(stationExpiry);
  const token=++stationSeq,abort=stationAbort=new AbortController();
  const queue=boards.slice(),timer=setTimeout(()=>abort.abort(),45000);
@@ -949,7 +1011,7 @@ async function refreshStation(){
 }
 function drawStation(){
  syncRide();
- if(!stationMode)return;
+ if(!stationMode||!stationKey)return;
  clearTimeout(stationExpiry);
  const list=$('legs'),now=Date.now(),all=[],empty=[],seen=boards.filter(b=>!prefs[b.id]?.hide);
  let next=60000-now%60000;
@@ -1122,7 +1184,7 @@ function timed(data,now){
 }
 function remember(q){
  const key=x=>x.station||x.id;
- save('recent',[cleanQuery(q),...read('recent',[]).filter(x=>key(x)!==key(q))].slice(0,10));
+ save('recent',[{...cleanQuery(q),picked:true},...read('recent',[]).filter(x=>key(x)!==key(q))].slice(0,10));
 }
 function sortBoards(a,b){
  return Number(!!prefs[b.id]?.pin)-Number(!!prefs[a.id]?.pin)||(prefs[a.id]?.order??999)-(prefs[b.id]?.order??999);
@@ -1237,14 +1299,14 @@ $('appearance').onchange=$('fontSize').onchange=()=>{
  if(native)location.href='/android-style?theme='+$('appearance').value+'&scale='+$('fontSize').value;
 };
 scheme.addEventListener('change',visual);visual();
-const keysAllowed=/^rail-v1-(?:theme|scale|favorites|stations|routine|view|options|last|station|mode|chron|twoRides|prefs-.+)$/;
+const keysAllowed=/^rail-v1-(?:theme|scale|favorites|stations|routine|view|options|last|station|stationPicked|mode|chron|twoRides|prefs-.+)$/;
 window.trainExport=()=>Object.fromEntries(Object.keys(localStorage).filter(k=>keysAllowed.test(k)).map(k=>[k,localStorage.getItem(k)]));
 window.trainRestore=data=>{
  const pairs=Object.entries(data);
  for(const [key,raw] of pairs){
   if(!keysAllowed.test(key)||typeof raw!=='string')throw Error();
   const value=JSON.parse(raw),k=key.slice(8);
-  if(k==='stations'&&(!Array.isArray(value)||value.some(x=>typeof x!=='string'))||
+  if(k==='stationPicked'&&typeof value!=='boolean'||k==='stations'&&(!Array.isArray(value)||value.some(x=>typeof x!=='string'))||
     k==='favorites'&&(!Array.isArray(value)||value.some(x=>!x||typeof x.id!=='string'))||
     k==='last'&&(!value||typeof value.id!=='string')||k==='options'&&!validate(value)||
     k==='routine'&&!value||k==='scale'&&!['90','100','115','130'].includes(value)||
@@ -1331,7 +1393,7 @@ window.trainTab=key=>{
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  if(key==='search'){
   if(stationMode)$('byRoute').click();
-  editRoute(true);$('routeAlert').textContent='この経路で通知';bBox.input.focus();
+  editRoute(true);$('routeAlert').textContent='この経路で通知';(aBox.resolve()?bBox:aBox).input.focus();
  }else if(key==='home')$('home').click();
  else if(['saved','preferences','bell','widgets'].includes(key))$(key).click();
 };
