@@ -136,7 +136,7 @@ class AlertsActivity:BoardActivity(){
                 if(source!=null)create(source) else sources()
             }
         }
-        choice(AlertKind.MORNING,"遅延を知らせる","遅れの拡大や、いつもより早い出発が必要なとき")
+        choice(AlertKind.MORNING,"朝の見守り","遅れの拡大や、いつもより早い出発が必要なとき")
         choice(AlertKind.LEAVE,"出発時間を知らせる","乗りたい電車に合わせて、家を出る時刻に通知")
         choice(AlertKind.BOARD,"発車案内を受け取る","指定した時刻に、次の電車を表示")
     }
@@ -200,12 +200,34 @@ class AlertsActivity:BoardActivity(){
                 else->hm(p.time)
             }
             tile.addView(label(range,26,if(p.enabled&&!paused)mainText else muted,true))
-            tile.addView(label((if(p.type==AlertKind.MORNING)"遅延" else p.type.label)+"　"+p.dayLabel+if(p.skip)"（祝日を除く）" else ""))
+            tile.addView(label(p.type.label+"　"+p.dayLabel+if(p.skip)"（祝日を除く）" else ""))
             tile.addView(label(p.legs.joinToString(" › "){it.line.name},13))
             if(paused)tile.addView(label(LocalDate.ofEpochDay(p.pauseThrough).toString()+" まで休止",13,yellow))
+            if(p.type==AlertKind.MORNING){
+                val w=p.morning
+                tile.addView(label(hm(w.leave)+" 出発"+if(w.deadline<0)"" else "　"+p.legs.last().destination()+" "+hm(w.deadline)+" まで",15,mainText,true))
+            }
             p.inWindow(now)?.let{
                 val s=AlertStore.state(this,p,it)
                 if(s.has("status"))tile.addView(label(s.getString("status"),13,accent))
+                s.optJSONObject("report")?.let{info->
+                    tile.wide("遅れと出発の目安"){
+                        val report=MorningReport(p,info,info.optString("event"))
+                        val samples=info.optJSONArray("samples")?.objects().orEmpty()
+                        val text=buildString{
+                            append(clock(info.getLong("at"))+" 時点\n")
+                            if(System.currentTimeMillis()-info.getLong("at")>120000)append("過去の記録\n")
+                            append(report.body)
+                            for(t in samples){
+                                append("\n\n"+hm(t.getInt("time"))+"発　"+t.getInt("d")+"分遅れ")
+                                val gain=t.optInt("gain")
+                                if(gain!=0)append("（前回比 "+(if(gain>0)"+" else "")+gain+"分）")
+                                if(t.optString("loc").isNotEmpty())append("\n"+t.getString("loc"))
+                            }
+                        }
+                        AlertDialog.Builder(this).setTitle(report.heading).setMessage(text).setPositiveButton("閉じる",null).show()
+                    }
+                }
             }
             tile.setOnClickListener{editor(original)}
             tile.setOnLongClickListener{actions(original);true}
@@ -336,7 +358,7 @@ class AlertsActivity:BoardActivity(){
         endBox.addView(until,-1,-2)
         period.gap(8);period.fill(endBox)
         val homeRow=row()
-        homeRow.fill(label("家を出る時刻",15,white,true))
+        homeRow.fill(label("いつもの出発",15,white,true))
         homeRow.addView(usual,dp(116),-2)
         watch.addView(homeRow)
         val hasTarget=p.first.to!=null
@@ -349,10 +371,9 @@ class AlertsActivity:BoardActivity(){
         if(w.alt.isNotEmpty())watch.addView(label("比較する別経路　"+w.alt.joinToString(" → "){it.line.name},13))
         watch.gap()
         val sense=watch.select("通知の感度",listOf("少しの遅れでも","標準","影響が大きいときだけ"),w.sensitivity)
-        watch.caption("通知する内容")
-        val initial=watch.check("遅れが発生したとき",w.initial)
-        val growth=watch.check("遅れが拡大したとき",w.growth)
         val more=stack()
+        val initial=more.check("遅れが発生したとき",w.initial)
+        val growth=more.check("遅れが拡大したとき",w.growth)
         val expand=button("詳細設定　⌄"){}
         more.visibility=View.GONE
         expand.setOnClickListener{
@@ -365,10 +386,10 @@ class AlertsActivity:BoardActivity(){
         val trigger=more.select("遅れ始め",thresholds.map{it.toString()+"分以上"},thresholds.indexOf(p.threshold))
         val step=more.select("遅れの変化",thresholds.map{it.toString()+"分以上"},thresholds.indexOf(w.step))
         val sample=more.select("先行列車の分析",listOf("直近3本","直近5本","直近7本"),listOf(3,5,7).indexOf(w.count))
-        val recover=watch.check("回復したときも知らせる",w.recovery)
+        val recover=more.check("回復したときも知らせる",w.recovery)
         val advance=watch.check("早めの出発を提案",w.advance)
         val urgent=watch.check("到着希望時刻を過ぎるときに警告",w.urgent)
-        val normal=watch.check("平常時も一度だけ知らせる",w.normal)
+        val normal=more.check("平常時も一度だけ知らせる",w.normal)
         if(!hasTarget){advance.visibility=View.GONE;urgent.visibility=View.GONE}
         var currentSense=w.sensitivity
         sense.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{

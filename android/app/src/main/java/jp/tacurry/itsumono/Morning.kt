@@ -51,19 +51,29 @@ internal object MorningCheck {
         history.keys().asSequence().toList().filter{now-history.getJSONObject(it).optLong("at")>60*MINUTE}
             .forEach{history.remove(it)}
         state.put("observations",history)
-        val observations=history.keys().asSequence().map{history.getJSONObject(it)}
-            .filter{now-it.optLong("at")<15*MINUTE&&it.optInt("time") in minute(now)-45..cut}
+        val live=history.keys().asSequence().map{history.getJSONObject(it)}
+            .filter{it.optLong("until")>now&&now-it.optLong("at")<15*MINUTE&&it.optInt("time") in minute(now)-45..cut}
             .sortedBy{it.optInt("time")}.toList().takeLast(p.morning.count)
-        val live=observations.filter{it.optLong("until")>now}
         val s=JSONObject().put("series",JSONArray())
         if(live.isEmpty())return s
-        val stall=live.find{it.optInt("samples")>=3&&now-it.getLong("start")>=3*MINUTE&&it.getInt("d")-it.getInt("initial")>=2}
+        val stall=live.find{it.optInt("samples")>=3&&it.getLong("at")-it.getLong("start")>=3*MINUTE&&it.getInt("d")-it.getInt("initial")>=2}
         val spot=stall?:live.filter{it.optInt("gain")>0}.maxByOrNull{it.optInt("gain")}
-        val uneven=observations.zipWithNext().any{(a,b)->
+        val uneven=live.zipWithNext().any{(a,b)->
             val gap=b.getInt("time")-a.getInt("time")
             gap>0&&2*kotlin.math.abs(b.getInt("d")-a.getInt("d"))>=maxOf(6,gap)
         }
-        return s.put("series",JSONArray(observations.map{it.getInt("d")})).put("stopped",stall!=null)
+        val changes=live.map{it.optInt("gain")}
+        val bunch=live.zipWithNext().any{(a,b)->
+            val gap=b.getInt("time")-a.getInt("time")
+            gap>=4&&gap+b.getInt("d")-a.getInt("d") in 0..2
+        }
+        val trend=when{
+            changes.any{it>0}&&changes.none{it<0}->1
+            changes.any{it<0}&&changes.none{it>0}->-1
+            else->0
+        }
+        s.put("samples",JSONArray(live)).put("trend",trend).put("bunched",bunch)
+        return s.put("series",JSONArray(live.map{it.getInt("d")})).put("stopped",stall!=null)
             .put("spot",spot?.optString("loc").orEmpty()).put("gap",uneven)
     }
 
@@ -106,32 +116,47 @@ internal object MorningCheck {
         val deadline=if(w.deadline<0)null else leave+(w.deadline-w.leave+1440)%1440
         val first=data.first()
         val s=sample(p,first,now,cut,state).put("at",now).put("leave",leave).put("deadline",deadline)
-        val target=first.rows.filter{it.time>=cut}.minByOrNull{it.time}?.at(now)?:return s
+        val current=first.rows.map{it.at(now)}
+        val target=current.filter{it.time>=cut}.minByOrNull{it.time}
+            ?:current.filter{it.delayed&&it.depart>=cut}.minByOrNull{it.depart}?:return s
+        if(target.time<cut)s.put("catch",target.depart)
         val series=s.series()
         val typical=if(series.size>=3)series.takeLast(3).sorted()[1] else 0
         val forecast=!target.delayKnown&&!target.cancelled&&typical>=p.threshold&&series.last()>=p.threshold
         val lag=if(forecast)typical else target.delayMinutes
         s.put("train",target.time).put("known",target.delayKnown).put("cancel",target.cancelled)
             .put("lag",lag).put("projected",forecast).put("loc",if(target.validLocation())target.loc else "")
+        if(!target.cancelled)s.put("leaveBy",target.depart-p.first.walk)
         if(p.first.to==null)return s
         val main=data.take(p.legs.size)
-        val base=paths(main,p.transfer,now,true).find{it.first.key==target.key}?:return s
+        val base=paths(main,p.transfer,now,true).find{it.first.key==target.key}
         val options=paths(main,p.transfer,now,subject=target,lag=if(forecast)lag else 0).filter{it.first.depart>=ready}
-        val planned=options.find{it.first.key==target.key}?:options.find{it.first.depart>=cut}?:return s
+        val planned=options.find{it.first.key==target.key}?:options.find{it.first.depart>=cut}
         // A delayed previous departure can now be caught without leaving earlier.
-        val usual=options.filter{it.first.depart>=cut&&it.first.time<target.time&&it.first.delayed&&it.end<planned.end}
-            .minByOrNull{it.end}?:planned
-        if(usual!==planned)s.put("catch",usual.first.depart).put("projected",false)
-        val proof=target.delayKnown||target.cancelled||forecast||usual.trains.any{it.delayed}
-        s.put("arrival",usual.end).put("scheduled",base.end).put("evidence",proof)
-        val limit=deadline?:base.end
-        if(!proof||usual.end<=limit&&usual.end-base.end<5)return s
-        val earlier=options.filter{it.first.time<target.time&&it.first.depart<cut&&it.end<usual.end&&
-            (!forecast||it.first.delayKnown)}
-        val prev=earlier.filter{it.end<=limit}.maxByOrNull{it.first.depart}?:earlier.minByOrNull{it.end}
-        val other=paths(data.drop(main.size),p.transfer,now).filter{it.first.depart>=cut&&it.end<usual.end}.minByOrNull{it.end}
-        val pick=if(other!=null&&(prev==null||other.end<=maxOf(limit,prev.end)))other else prev
-        if(pick!=null)s.put("option",JSONObject().put("early",pick===prev).put("depart",pick.first.depart)
+        val usual=options.filter{it.first.depart>=cut&&it.first.time<target.time&&it.first.delayed&&
+            (planned==null||it.end<planned.end)}.minByOrNull{it.end}?:planned
+        if(usual!=null){
+            if(usual!==planned)s.put("catch",usual.first.depart).put("projected",false)
+            s.put("leaveBy",usual.first.depart-p.first.walk).put("arrival",usual.end)
+                .put("scheduled",base?.end?:usual.end)
+        }
+        val proof=target.delayKnown||target.cancelled||forecast||usual?.trains?.any{it.delayed}==true
+        s.put("evidence",proof)
+        val limit=deadline?:base?.end?:return s
+        if(!proof||usual==null&&!target.cancelled||
+            usual!=null&&usual.end<=limit&&usual.end-(base?.end?:usual.end)<5)return s
+        // Rank every viable first departure. An alternative can itself require leaving early.
+        val candidates=options.map{it to false}+paths(data.drop(main.size),p.transfer,now).map{it to true}
+        val (pick,alt)=candidates.filter{(x,_)->
+            x.first.depart>=ready&&x.end<(usual?.end?:Int.MAX_VALUE)&&
+                (x.first.depart>=cut||w.advance&&(!forecast||x.first.delayKnown))
+        }.minWithOrNull(compareBy<Pair<Path,Boolean>>(
+            {it.first.end>limit},{if(it.first.end>limit)it.first.end else 0},
+            {maxOf(0,cut-it.first.first.depart)},{it.first.end},{it.second}
+        ))?:return s
+        val early=pick.first.depart<cut
+        s.put("option",JSONObject().put("early",early).put("alternate",alt)
+            .put("advanceBy",maxOf(0,cut-pick.first.depart)).put("depart",pick.first.depart)
             .put("end",pick.end).put("leave",pick.first.depart-p.first.walk).put("pins",JSONArray(pick.trains.map{it.key})))
         return s
     }
@@ -152,16 +177,17 @@ internal object MorningCheck {
             opt!=null&&w.advance->"early"
             impact>=10->"impact"
             (w.sensitivity!=2||p.first.to==null)&&(lag>=p.threshold||series.takeLast(3).count{it>=p.threshold}>=2||
-                s.optBoolean("stopped")||s.optBoolean("gap")&&w.sensitivity!=2)->"delay"
+                s.optBoolean("stopped")||s.optBoolean("bunched")||s.optBoolean("gap")&&w.sensitivity!=2)->"delay"
             series.isEmpty()&&!s.optBoolean("known")->return null
             prev!=""&&prev!="normal"&&prev!="recovery"&&series.size>=2&&series.takeLast(2).all{it<p.threshold}&&
                 d<p.threshold&&impact<5&&(!state.optBoolean("affected")||s.optBoolean("known")&&s.has("arrival"))->"recovery"
             w.normal&&prev.isEmpty()&&series.size>=2&&d<p.threshold->"normal"
             else->return null
         }
-        val key=opt?.optJSONArray("pins")?.optString(0).orEmpty()
+        val key=opt?.let{it.optBoolean("alternate").toString()+"/"+it.optJSONArray("pins")?.optString(0)+"/"+it.optInt("leave")}.orEmpty()
         if(prev==kind&&(kind=="normal"||kind=="recovery"))return null
-        if(prev==kind&&key==state.optString("option")&&kotlin.math.abs(d-state.optInt("d"))<w.step&&
+        if(prev in listOf("deadline","early","route","impact","cancel")&&kind=="delay"&&d<state.optInt("d")+w.step)return null
+        if(prev==kind&&key==state.optString("option")&&(if(kind=="delay")kotlin.math.abs(d-state.optInt("d"))<w.step else true)&&
             (kind=="delay"||kotlin.math.abs(s.optInt("arrival")-state.optInt("eta"))<5))return null
         val announce=kind!="delay"||if(prev=="delay")w.growth&&d>=state.optInt("d")+w.step else w.initial
         if(kind=="delay"&&prev=="delay"&&d>state.optInt("d")&&!announce)return null

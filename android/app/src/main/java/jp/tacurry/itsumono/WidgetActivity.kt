@@ -337,7 +337,8 @@ class WidgetActivity:BoardActivity(){
         val line=spinner("路線")
         val direction=spinner("方面")
         val mode=spinner("表示",listOf("時刻表","接近案内","自動切替（発車5分前から接近案内）"),old?.mode?:2)
-        val count=spinner("時刻表の表示本数",listOf("1本","2本","3本"),(old?.limit?:2)-1)
+        val count=spinner("時刻表の表示本数",listOf("1本","2本 ＋ 走行位置","3本"),(old?.limit?:2)-1)
+        val clockMode=spinner("時刻の表示",listOf("発車時刻","発車まで","家を出るまで"),old?.clockMode?:0)
         title("駅までの時間（分）")
         val walk=EditText(this).apply {
             inputType=InputType.TYPE_CLASS_NUMBER;setText((old?.walk?:0).toString());setSelectAllOnFocus(true)
@@ -395,7 +396,7 @@ class WidgetActivity:BoardActivity(){
             val d=dirs.getOrNull(direction.selectedItemPosition)?:return null
             val to=if(sort.selectedItemPosition==1)ahead.getOrNull(compare.selectedItemPosition)?:return null else null
             val mins=walk.text.toString().toIntOrNull()?.takeIf{it in 0..60}?:return null
-            return Config(l,l.stops.indexOf(stationName()),d,mins,0,to,mode.selectedItemPosition,kinds,paid.isChecked,count.selectedItemPosition+1)
+            return Config(l,l.stops.indexOf(stationName()),d,mins,0,to,mode.selectedItemPosition,kinds,paid.isChecked,count.selectedItemPosition+1,clockMode.selectedItemPosition)
         }
         val holder=stack()
         val live=boardImage()
@@ -422,7 +423,7 @@ class WidgetActivity:BoardActivity(){
             if(intent.action!=Intent.ACTION_PICK){live.removeCallbacks(pending);live.postDelayed(pending,380)}
         }
         line.change{updateDir();redraw()};direction.change{updateTo();redraw()}
-        sort.change{visibility();redraw()};mode.change{redraw()};count.change{redraw()};compare.change{redraw()}
+        sort.change{visibility();redraw()};mode.change{redraw()};count.change{redraw()};clockMode.change{redraw()};compare.change{redraw()}
         paid.setOnCheckedChangeListener{_,_->redraw()}
         walk.addTextChangedListener(object:android.text.TextWatcher{
             override fun afterTextChanged(e:android.text.Editable?){redraw()}

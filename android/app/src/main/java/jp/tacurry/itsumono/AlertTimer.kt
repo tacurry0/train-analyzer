@@ -91,11 +91,14 @@ class AlertReceiver:BroadcastReceiver(){
                 val kind=MorningCheck.decide(p,info,state)
                 val observed=info.series().isNotEmpty()||info.optBoolean("known")
                 val report=MorningReport(p,info,kind?:when{
+                    info.optBoolean("cancel")->"cancel"
+                    info.has("deadline")&&info.optInt("arrival")>info.optInt("deadline")&&info.optBoolean("evidence")->"deadline"
                     !observed->"missing"
-                    info.optInt("lag")>=p.threshold||info.series().count{it>=p.threshold}>=2->"delay"
+                    info.optBoolean("gap")||info.optBoolean("bunched")||info.optBoolean("stopped")||info.optInt("lag")>=p.threshold||info.series().count{it>=p.threshold}>=2->"delay"
                     else->"normal"
                 })
-                state.put("status",if(kind!=null)report.heading else if(observed)report.delayText else "遅れ未確認")
+                state.put("report",info.put("event",report.kind))
+                state.put("status",if(kind!=null||report.suggestion!=null||report.risk)report.heading else if(observed)report.delayText else "遅れ未確認")
                 if(info.has("typical"))state.put("status",state.getString("status")+"　平常 "+info.getInt("typical")+"分")
                 if(manual||kind!=null)RailNotice.morning(c,report,if(manual)now+3*MINUTE else end)
                 return

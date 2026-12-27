@@ -6,11 +6,11 @@ import java.time.Instant
 
 internal fun Config.json()=JSONObject().put("line",line.obj).put("from",from).put("dir",dir)
     .put("walk",walk).put("ready",ready).put("to",to?:-1).put("mode",mode)
-    .put("kinds",JSONArray(kinds.toList())).put("noPaid",noPaid).put("limit",limit)
+    .put("kinds",JSONArray(kinds.toList())).put("noPaid",noPaid).put("limit",limit).put("clockMode",clockMode)
 
 internal fun JSONObject.config()=Config(Line(getJSONObject("line")),getInt("from"),getInt("dir"),
     optInt("walk"),optLong("ready"),optInt("to",-1).takeIf { it>=0 },optInt("mode",2),
-    optJSONArray("kinds")?.strings()?.toSet()?:emptySet(),optBoolean("noPaid"),optInt("limit",2))
+    optJSONArray("kinds")?.strings()?.toSet()?:emptySet(),optBoolean("noPaid"),optInt("limit",2),optInt("clockMode").coerceIn(0,2))
 
 data class Profile(val main:Config,val label:String="",val opacity:Int=100,val alt:Config?=null,
                    val days:Set<Int> = (1..5).toSet(),val start:Int=1020,val end:Int=1320) {

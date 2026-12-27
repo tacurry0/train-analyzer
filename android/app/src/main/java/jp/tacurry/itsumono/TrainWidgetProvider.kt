@@ -143,7 +143,7 @@ class TrainWidgetProvider : AppWidgetProvider() {
         if(s==null)return
         val gap=data.trains.firstOrNull()?.let{it.depart-minute(now)}?:15
         val minutes=when{
-            busy||data.failed||Boards.active(c,id,now)||s.ready>now->1
+            busy||s.clockMode!=0||data.failed||Boards.active(c,id,now)||s.ready>now->1
             gap>5&&s.mode==2->min(gap-5,5)
             else->min(5,gap+1)
         }.coerceAtLeast(1)

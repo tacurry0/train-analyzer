@@ -96,7 +96,12 @@ async function send(env,registration,p,t,now){
  const until=Math.min(t.until,now+90000);
  if(until<=Date.now())return 'expired';
  const data=androidPayload(p,t,until);
- if(p.watch){delete data.row;data.morning=JSON.stringify(t);if(enc.encode(data.morning).length>3200)return 'oversize'}
+ if(p.watch){
+  delete data.row;
+  data.morning=JSON.stringify(t);
+  if(enc.encode(data.morning).length>3200)data.morning=JSON.stringify({...t,samples:undefined});
+  if(enc.encode(data.morning).length>3200)return 'oversize';
+ }
  const res=await fetch('https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(cfg.projectId)+'/messages:send',{
   method:'POST',redirect:'error',headers:{Authorization:'Bearer '+await access(env),'Content-Type':'application/json'},
   body:JSON.stringify({message:{token:registration.token,data,

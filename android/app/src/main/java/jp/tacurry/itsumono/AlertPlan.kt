@@ -24,7 +24,7 @@ private val holidays=setOf(20260101,20260112,20260211,20260223,20260320,20260429
 internal fun LocalDate.holiday()=year*10000+monthValue*100+dayOfMonth in holidays
 
 enum class AlertKind(val label:String){
-    BOARD("発車案内"), WATCH("遅延時のみ"), LEAVE("家を出る時間"), MORNING("お出かけ前の見守り")
+    BOARD("発車案内"), WATCH("遅延時のみ"), LEAVE("家を出る時間"), MORNING("朝の見守り")
 }
 data class AlertPlan @JvmOverloads constructor(
     val id:Int,val label:String,val legs:List<Config>,val widget:Int=0,
@@ -105,7 +105,7 @@ object RouteChoices {
                         if(line.loop&&kotlin.math.abs(a-b)>line.size/2)dir*=-1
                         Config(line,a,dir,to=b,limit=2)
                     }
-                    val legs=configs(rows)
+                    val legs=configs(rows).mapIndexed{i,c->if(i==0)c.copy(walk=r.optInt("walk").coerceIn(0,60)) else c}
                     val alt=configs(r.optJSONArray("alternate")?.objects()?.take(6).orEmpty())
                     RouteOption(r.getString("title").take(60),legs,rows.map{it.optString("pin").take(120)},
                         alt.filterRoute(legs))

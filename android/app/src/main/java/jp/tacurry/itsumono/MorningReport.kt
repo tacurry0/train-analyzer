@@ -5,34 +5,40 @@ import org.json.JSONObject
 internal class MorningReport(val plan:AlertPlan,val data:JSONObject,val kind:String){
     val values=data.series()
     val suggestion=data.optJSONObject("option")?.takeIf{!it.optBoolean("early")||plan.morning.advance}
-    val alternative=suggestion?.optBoolean("early")==false
+    val alternative=suggestion?.let{it.optBoolean("alternate",!it.optBoolean("early"))}==true
     val projected=data.optBoolean("projected")
     val previous=data.optInt("previous",-1)
     val last=maxOf(data.optInt("lag"),values.lastOrNull()?:0)
-    val growing=previous>=0&&last-previous>=plan.morning.step
+    val growing=data.optInt("trend")>0||previous>=0&&last-previous>=plan.morning.step
     val trend=when{
-        values.size<3->""
-        values.last()-values.first()>=plan.morning.step->"拡大傾向"
-        values.first()-values.last()>=plan.morning.step->"縮小傾向"
-        else->"横ばい"
+        data.optInt("trend")>0->"拡大傾向"
+        data.optInt("trend")<0->"回復傾向"
+        data.optBoolean("bunched")->"列車が接近"
+        else->""
     }
     val heading=when{
+        suggestion!=null->hm(suggestion.getInt("leave"))+" までに出発"+when{
+            suggestion.optInt("advanceBy")>0->"（"+suggestion.optInt("advanceBy")+"分早く）"
+            alternative->"・別経路"
+            else->""
+        }
         kind=="cancel"->"いつもの便が運休"
-        alternative->"別経路のほうが早く到着"
-        suggestion!=null->hm(suggestion.getInt("leave"))+" までの出発がおすすめ"
         kind=="deadline"->if(projected)"到着期限に注意" else "希望時刻を過ぎる見込み"
         kind=="impact"->"到着が遅れる見込み"
+        kind=="normal"&&data.has("leaveBy")->hm(data.getInt("leaveBy"))+" までに出発"
         kind=="normal"->"大きな遅れは見られません"
         kind=="recovery"->"遅れが落ち着いてきました"
         kind=="missing"->"遅れを確認できません"
         data.optBoolean("stopped")->"同じ区間で遅れが増加"
-        growing||trend=="拡大傾向"->"遅れが拡大しています"
-        previous>last&&last>0->"遅れが縮小しています"
+        growing->"遅れが拡大しています"
+        data.optInt("trend")<0&&last>0->"遅れが縮小しています"
+        data.optBoolean("bunched")->"列車の間隔が詰まっています"
         data.optBoolean("gap")->"運転間隔に乱れ"
         else->"遅れが出ています"
     }
     val detail=when{
         data.optBoolean("stopped")->data.optString("spot")+"　位置に変化なし"
+        data.optBoolean("cancel")->"予定の便が運休"
         data.has("catch")->hm(data.getInt("catch"))+"発に間に合う見込み"
         data.optString("spot").isNotEmpty()->data.optString("spot").removeSuffix("付近")+"付近で遅れ増加"
         data.optString("loc").isNotEmpty()->"予定の便　"+data.getString("loc")
@@ -50,13 +56,14 @@ internal class MorningReport(val plan:AlertPlan,val data:JSONObject,val kind:Str
     }
     val target=plan.legs.last().destination()
     val summary=when{
+        data.optBoolean("cancel")&&!data.has("arrival")->"いつもの便が運休"
         !data.has("arrival")->if(data.has("train"))hm(data.getInt("train"))+"発予定　"+detail else detail
         else->(if(projected)"先行便と同じ遅れなら " else "")+target+" "+
             (if(data.getInt("scheduled")!=data.getInt("arrival"))hm(data.getInt("scheduled"))+" → " else "")+
             hm(data.getInt("arrival"))+"着見込"
     }
     val better=suggestion?.let{
-        val label=if(alternative)plan.morning.alt.joinToString("・"){c->c.line.code} else "前の便"
+        val label=if(alternative)plan.morning.alt.joinToString("・"){c->c.line.code} else if(it.optBoolean("early"))"前の便" else "別の便"
         label+"　"+hm(it.getInt("depart"))+"発 → "+hm(it.getInt("end"))+"着見込"
     }
     val body=listOfNotNull(delayText,if(data.has("arrival"))detail else null,summary,better).joinToString("\n")

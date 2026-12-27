@@ -91,3 +91,68 @@ test('到着へ影響がない場合の設定と回復通知オフ',()=>{
  assert.equal(quiet.kind,'recovery');
  assert.equal(quiet.notify,false);
 });
+
+import {leaveLabel} from '../dist/commute.js';
+import {webMorning,morningMessage} from '../cloud/push.js';
+test('直近の列車同士を時間変化と混同せず、同一便の増減を使う',()=>{
+ const initial=observe([],b(train(451,462,6),train(457,470,1)),now);
+ const first=signals(initial,now,470,5);
+ assert.equal(first.trend,0);
+ assert.equal(first.bunched,true);
+ const later=now+60000;
+ const changed=observe(initial,b(train(457,470,4,later)),later);
+ const next=signals(changed,later,470,5);
+ assert.equal(next.trend,1);
+ assert.equal(next.samples[1].gain,3);
+ const end=later+60000;
+ const last=signals(observe(changed,b(train(457,470,1,end)),end),end,470,5);
+ assert.equal(last.trend,-1);
+ assert.deepEqual(last.series,[1]);
+});
+test('いつもの時刻より早い別経路に切り替えても出発時刻を表示する',()=>{
+ const alt=[b(train(467,511))];
+ const report=evaluate(p,parts,alt,signal,now);
+ assert.equal(report.option.alternate,true);
+ assert.equal(report.option.advanceBy,3);
+ assert.equal(report.option.leave,457);
+ assert.equal(report.option.end,511);
+ const event=decide(p,report);
+ const message=morningMessage({label:'十条 → 小平'},report,event,now);
+ assert.match(message.title,/07:37までに出発（3分早く）/);
+ assert.match(message.body,/07:47発 → 08:31着/);
+ assert.equal(decide(p,{...report,lag:12},event),null);
+ assert.equal(evaluate({...p,watch:{...watch,advance:false}},parts,alt,signal,now).option,undefined);
+});
+test('7:40、駅まで10分。実測の遅れを乗車候補に反映し、予測は反映しない',()=>{
+ const at=now+17*60000;
+ const result=evaluate(p,[b(train(468,500,3,at))],[],{series:[]},at);
+ assert.equal(result.catch,471);
+ assert.equal(leaveLabel(471,at,10,'home'),'今出発');
+ assert.equal(leaveLabel(475,at,10,'home'),'出発まで5分');
+ assert.equal(leaveLabel(482,at,10,'home'),'出発まで12分');
+ assert.equal(leaveLabel(471,at,10,'train'),'あと11分');
+ assert.equal(evaluate(p,[b(train(468,500,3,now))],[],{series:[6,7,8]},at).catch,undefined);
+});
+test('Web見守りは設定した曜日の開始から出発10分後まで',()=>{
+ const record={legs:[leg],options:{morning:{enabled:true,wake:'06:30',leave:'07:40',deadline:'08:40'},walk:10,transfer:3,limit:3,days:[5]}};
+ assert.equal(webMorning(record,now).watch.deadline,520);
+ assert.equal(webMorning(record,now+27*60000),null);
+ assert.equal(webMorning(record,now-60*60000),null);
+ assert.equal(webMorning(record,now+86400000),null);
+ record.options.walk=200;
+ assert.equal(webMorning(record,now),null);
+});
+test('深夜の到着希望時刻は同じ営業日にそろえる',()=>{
+ const at=Date.parse('2026-12-26T00:15:00+09:00');
+ const r=evaluate({...p,watch:{...watch,leave:30,deadline:60}},[],[],{series:[]},at);
+ assert.equal(r.deadline,1500);
+});
+test('朝の監視で運休した便を消さず、乗車候補には含めない',async()=>{
+ const record={...p,watch:{...watch,onward:[]}};
+ const analyze=watchCycle({SUBS:{get:async()=>null,put:async()=>{}}},now,async()=>b(
+   {...train(470,490),cancelled:true},train(480,530)));
+ const r=await analyze(record);
+ assert.equal(r.cancel,true);
+ assert.equal(r.arrival,530);
+ assert.equal(r.option,undefined);
+});

@@ -284,15 +284,12 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val v=r.values
         if(v.size>1){
             val high=max(4,v.max())
-            val step=105f/(v.size-1)
-            fun y(i:Int)=104f-30f*v[i]/high
-            box(237f,104f,105f,.8f,rule)
-            for(i in 1..v.lastIndex){
-                stroke(tone,2f)
-                g.drawLine(237f+(i-1)*step,y(i-1),237f+i*step,y(i),paint)
+            val step=105f/v.size
+            v.indices.forEach{
+                val height=max(2f,24f*v[it]/high)
+                box(237f+it*step,97f-height,step-4f,height,if(v[it]>0)tone else gray,1f)
             }
-            paint.style=Paint.Style.FILL
-            v.indices.forEach{g.drawCircle(237f+it*step,y(it),3f,paint)}
+            text("直近 "+v.size+" 本の遅れ",237f,98f,105f,16f,11f,gray,false)
         }
         if(r.data.has("arrival")||r.better!=null){
             box(0f,116f,w,h-116f,0xff15212d.toInt())
@@ -358,33 +355,49 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val tx=(if(changed).57f else .527f)*w-timeWidth/2
         val gap=8*f
         val right=tx+timeWidth+gap
+        val locations=!notice&&!approach&&c.limit==2&&rows.size==2
+        val now=System.currentTimeMillis()
         rows.forEachIndexed { index,t->
             val y=head+rh*index
-            val cy=y+rh/2
+            val sub=if(locations)rh*.345f else 0f
+            val main=rh-sub-if(locations)2*f else 0f
+            val cy=y+main/2
+            val scale=if(locations)min(large,main/29f) else large
+            if(locations&&!t.cancelled){
+                val valid=t.validLocation()&&t.validUntil>now&&!data.failed
+                val location=if(valid)t.loc else "位置未確認"
+                val pos=if(c.clockMode!=0&&t.delayed)
+                    location+"　"+departureLabel(t,c.clockMode,c.walk,c.ready,now) else location
+                box(pad,y+main+sub*.27f,3*f,sub*.46f,if(valid)color else rule,1*f)
+                text(pos,pad+8*f,y+main, (if(c.to==null)w-pad else right-10*f)-pad-8*f,
+                    sub,min(13*f,sub*.83f),if(valid)statusInk else gray,false,-1)
+            }
             if(index!=0)box(pad,y-.5f*u,w-pad*2,.9f*u,rule)
             val leftEnd=if(changed)w*.25f else tx-gap-23*f
-            text(t.kind,pad,y,leftEnd-pad,rh,18.5f*large,accent,true,-1)
+            text(t.kind,pad,y,leftEnd-pad,main,18.5f*scale,accent,true,-1)
             when{
-                t.cancelled->text("運休",tx,y,timeWidth,rh,20*large,red)
+                t.cancelled->text("運休",tx,y,timeWidth,main,20*scale,red)
                 t.delayed->{
-                    text(hm(t.time),leftEnd+4*f,y,tx-leftEnd-28*f,rh,15.5f*large,gray,false,1)
-                    text("→",tx-19*f,y,14*f,rh,16*f,gray,false)
+                    text(hm(t.time),leftEnd+4*f,y,tx-leftEnd-28*f,main,15.5f*scale,gray,false,1)
+                    text("→",tx-19*f,y,14*f,main,16*f,gray,false)
                 }
                 else->status(tx-15*f,cy,7.2f*f,t)
             }
-            if(!t.cancelled)text(hm(t.depart),tx,y,timeWidth,rh,30*large,
+            val display=if(notice||approach)0 else c.clockMode
+            val label=if(t.delayed)hm(t.depart) else departureLabel(t,display,c.walk,c.ready,now)
+            if(!t.cancelled)text(label,tx,y,timeWidth,main,if(display==0||t.delayed)30*scale else 22*scale,
                 when{t.delayed||t.subMinute->yellow;t.onTime->white;else->0xffc1cdd9.toInt()})
             val arrival=c.to!=null && t.arrival!=null&&!t.cancelled
-            val destHeight=if(arrival)rh*.63f else rh
+            val destHeight=if(locations)main else if(arrival)rh*.63f else rh
             val dest=t.end.removeSuffix(" 行")
             val suffix=!(dest.endsWith("方面")||dest.endsWith("行")||dest.endsWith("行き")||dest.endsWith("回り")||dest=="行先不明")
             val dw=w-pad-right
-            val size=min(20.3f*large,dw/(dest.length+if(suffix).88f else 0f))
+            val size=min(20.3f*scale,dw/(dest.length+if(suffix).88f else 0f))
             val small=if(suffix)size*.88f else 0f
             text(dest,right,y,dw-small,destHeight,size,white,true,1)
             if(suffix)text("行",w-pad-size*.68f,y+size*.1f,size*.68f,destHeight,size*.68f,0xffd7e0ea.toInt())
             if(arrival)text(c.line.stops[c.to!!]+(if(t.estimated)" ≈ " else " ")+hm(t.arrival!!)+" 着",
-                right-15*f,y+destHeight,w-pad-right+15*f,rh*.31f,12*f,gray,false,1)
+                right-(if(locations)8 else 15)*f,y+destHeight,w-pad-right+(if(locations)8 else 15)*f,rh*.31f,12*f,gray,false,1)
         }
         if(approach){
             box(pad,head+rh*rows.size,w-2*pad,.8f*u,rule)

@@ -41,8 +41,8 @@ private val hubs = setOf("池袋","新宿","渋谷","東京","品川","上野","
 fun isPremium(id:String,kind:String)=Regex("ライナー|有料|指定席|S-TRAIN|THトレイン").containsMatchIn(kind) ||
     (kind=="特急" && id.substringBefore('.') in setOf("JR-East","Seibu","Tobu"))
 
-data class Config(val line:Line,val from:Int,val dir:Int,val walk:Int=0,val ready:Long=0,
-    val to:Int?=null,val mode:Int=2,val kinds:Set<String> = emptySet(),val noPaid:Boolean=false,val limit:Int=2) {
+data class Config @JvmOverloads constructor(val line:Line,val from:Int,val dir:Int,val walk:Int=0,val ready:Long=0,
+    val to:Int?=null,val mode:Int=2,val kinds:Set<String> = emptySet(),val noPaid:Boolean=false,val limit:Int=2,val clockMode:Int=0) {
     val station get() = line.stops[from]
     fun cutoff(now:Long):Int = minute(now)+if(ready>0) (ready/60000-now/60000).toInt().coerceIn(0,60) else walk
     fun query():String = buildString {
@@ -92,7 +92,7 @@ object RailApi {
             connection.connectTimeout=2600
             connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/3.0")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/3.1")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
@@ -146,5 +146,17 @@ object RailApi {
             .filter { c.to==null || !it.optBoolean("approx") }
             .distinctBy { listOf(it.optString("number"),it.optString("time"),it.optString("kind"),it.optString("end")) }
         return Result(select(c,rows,System.currentTimeMillis()),rows.map{it.getString("kind")}.distinct(),true,failed=bodies.size<stops.size||bodies.any{it.optString("unavailable")=="live"})
+    }
+}
+
+internal fun departureLabel(t:Departure,mode:Int,walk:Int,ready:Long,now:Long):String {
+    if(mode==0||t.cancelled)return hm(t.depart)
+    val home=mode==2&&ready==0L
+    val left=t.depart-minute(now)-if(home)walk else 0
+    return when{
+        home&&left<=1->"今出発"
+        home->"出発まで"+left+"分"
+        left<=0->"まもなく"
+        else->"あと"+left+"分"
     }
 }

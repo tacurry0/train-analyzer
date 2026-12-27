@@ -34,7 +34,7 @@ Get-FileHash .\Train-Analyzer-iOS.ipa -Algorithm SHA256
 
 無料署名は7日間有効です。Windows で Sideloadly Daemon を起動しておき、期限前に USB または Wi-Fi 同期を設定した同じネットワークで iPhone を認識させます。PC がスリープ中などで更新できなかった場合は同じ IPA を再署名してください。
 
-GitHub Actions は main への反映と手動実行で新しい IPA を生成し、30日間保存します。新しい版を導入するときは新しい IPA をダウンロードし、同じ Apple Account と同じバンドル ID で上書きします。Sideloadly の自動更新は既に取り込んだ版の署名を更新します。
+GitHub Actions は 手動実行でのみ新しい IPA を生成し、30日間保存します。新しい版を導入するときは新しい IPA をダウンロードし、同じ Apple Account と同じバンドル ID で上書きします。Sideloadly の自動更新は既に取り込んだ版の署名を更新します。
 
 ## 開発メモ
 

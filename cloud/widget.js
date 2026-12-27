@@ -2,13 +2,16 @@ import {allowedLine,boardFor} from './rail.js';
 import {service} from '../dist/jc-data.js';
 import {connections} from '../dist/connection.js';
 
+export function eligibleKind(t,{kinds=[],excludePaid=false,line=""}){
+ return (!kinds.length||kinds.includes(t.kind))&&
+   !(excludePaid&&(t.paid||/有料|ライナー|指定席|S-TRAIN|THトレイン/.test(t.kind)||
+     (t.kind==='特急'&&/^(JR-East|Seibu|Tobu)\./.test(line))));
+}
 export function selectWidget(board,{walk=0,ready=0,arrival=false,kinds=[],excludePaid=false,line="",limit=2},now){
  const minute=service(now).minute;
  const threshold=minute+(ready?Math.max(0,Math.floor(ready/60000)-Math.floor(now/60000)):walk);
  const {stages:[{rows}]}=connections([board],[],now);
- const eligible=rows.filter(t=>t.depart>=threshold&&(!kinds.length||kinds.includes(t.kind))&&
-   !(excludePaid&&(/有料|ライナー|指定席|S-TRAIN|THトレイン/.test(t.kind)||
-     (t.kind==='特急'&&/^(JR-East|Seibu|Tobu)\./.test(line))))&&(!arrival||t.arrive!=null));
+ const eligible=rows.filter(t=>t.depart>=threshold&&eligibleKind(t,{kinds,excludePaid,line})&&(!arrival||t.arrive!=null));
  if(arrival)eligible.sort((a,b)=>a.arrive-b.arrive||a.depart-b.depart);
  const rowsOut=eligible.slice(0,limit);
  const liveCount=rowsOut.filter(t=>Number.isInteger(t.delay)&&t.delay>=0&&t.until>now&&t.at).length;

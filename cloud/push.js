@@ -1,3 +1,4 @@
+import {watchCycle,decide} from './morning.js';
 import {connections} from '../dist/connection.js';
 import {jst,minutes,isTime} from '../dist/core.js';
 import {holidayDates,hm} from '../dist/jc-data.js';
@@ -89,10 +90,17 @@ function validSubscription(s){
   return url.protocol==='https:'&&s.keys&&b64uDecode(s.keys.p256dh).length===65&&b64uDecode(s.keys.auth).length>=16;
  }catch{return false}
 }
+function validWatch(o){
+ const w=o?.morning;
+ return !w?.enabled||w.enabled===true&&isTime(w.wake)&&isTime(w.leave)&&w.wake>='03:00'&&
+   w.leave>=w.wake&&minutes(w.leave)-minutes(w.wake)<=230&&
+   (!w.deadline||isTime(w.deadline)&&w.deadline>w.leave)&&Number.isInteger(o.walk)&&o.walk>=0&&o.walk<=60;
+}
 function validRecord(r){
  return validSubscription(r?.subscription)&&
   Array.isArray(r.legs)&&r.legs.length>=1&&r.legs.length<=4&&
-  r.legs.every(l=>allowedLine(l.line)&&Number.isInteger(l.from)&&Number.isInteger(l.to)&&l.from>=0&&l.to>=0&&l.from<200&&l.to<200&&l.from!==l.to&&typeof l.aName==='string'&&l.aName.length<=30)&&
+  validWatch(r.options)&&(!r.alternate||Array.isArray(r.alternate)&&r.alternate.length<=4)&&
+  [...r.legs,...(r.alternate||[])].every(l=>l&&allowedLine(l.line)&&Number.isInteger(l.from)&&Number.isInteger(l.to)&&l.from>=0&&l.to>=0&&l.from<200&&l.to<200&&l.from!==l.to&&typeof l.aName==='string'&&l.aName.length<=30)&&
   typeof r.label==='string'&&r.label.length<=60&&
   r.options&&[1,3,5,10].includes(r.options.limit)&&[0,3,5,10].includes(r.options.transfer)&&
   isTime(r.options.start)&&isTime(r.options.end)&&r.options.start<r.options.end&&
@@ -104,8 +112,13 @@ export async function subscribe(req,env){
  let record;
  try{record=await req.json()}catch{return json({error:'形式を確認してください。'},400)}
  if(!validRecord(record))return json({error:'通知設定を確認してください。'},400);
- const stored={subscription:record.subscription,legs:record.legs,label:record.label,options:record.options,state:null,updatedAt:Date.now()};
- await env.SUBS.put(await subKey(record.subscription.endpoint),JSON.stringify(stored));
+ const stored={subscription:record.subscription,legs:record.legs,alternate:record.alternate||[],label:record.label,options:record.options,state:null,updatedAt:Date.now()};
+ const key=await subKey(record.subscription.endpoint);
+ const prior=JSON.parse(await env.SUBS.get(key)||'null');
+ // Opening an unchanged route must not restart the morning notification cycle.
+ if(prior&&['legs','options','alternate'].every(k=>JSON.stringify(prior[k])===JSON.stringify(stored[k])))
+  stored.state=prior.state;
+ await env.SUBS.put(key,JSON.stringify(stored));
  return json({ok:true});
 }
 export async function unsubscribe(req,env){
@@ -158,7 +171,51 @@ export function shouldNotify(prev,next,limit){
  if(next.max>=limit)return !prev||prev.max<limit||Math.abs(next.max-prev.max)>=3;
  return !!prev&&prev.max>=limit;
 }
-async function checkRecord(env,key,record,now){
+export function webMorning(record,now){
+ const o=record.options,w=o.morning,day=jst(now);
+ if(!w?.enabled||!validWatch(o)||!o.days.includes(day.day)||o.skip&&holidayDates.has(day.ymd)||
+    day.hm<w.wake||minutes(day.hm)>=minutes(w.leave)+10)return null;
+ const leg=l=>({...l,dir:l.dir===1||l.dir===-1?l.dir:Math.sign(l.to-l.from)});
+ return {...leg(record.legs[0]),walk:o.walk,threshold:o.limit,watch:{
+   leave:minutes(w.leave),deadline:w.deadline?minutes(w.deadline):-1,count:5,step:3,
+   transfer:o.transfer,sensitivity:1,recovery:true,advance:true,urgent:true,normal:false,
+   onward:record.legs.slice(1).map(leg),alt:(record.alternate||[]).map(leg)
+ }};
+}
+export function morningMessage(record,s,e,now){
+ const option=s.option;
+ const titles={deadline:'到着希望時刻を過ぎる見込み',delay:s.stopped?'同じ区間で遅れ増加':s.bunched?'列車間隔が短縮':
+   s.trend>0?'遅れ拡大中':s.gap?'運転間隔に乱れ':'遅れが発生',cancel:'予定の便が運休',recovery:'遅れが落ち着きました',impact:'到着に遅れ'};
+ const title=option?hm(option.leave)+'までに出発'+(option.advanceBy?'（'+option.advanceBy+'分早く）':''):titles[e.kind];
+ const lines=[];
+ if(option){
+  const via=option.alternate?record.alternate?.[1]?.aName:'';
+  lines.push((option.alternate?(via?via+'経由':'別経路'):'おすすめ')+'　'+hm(option.depart)+'発 → '+hm(option.end)+'着見込');
+ }
+ if(s.arrival!=null)lines.push((s.projected?'先行便からの試算':'通常の経路')+'　'+hm(s.arrival)+'着見込');
+ if(s.cancel)lines.push('予定の便が運休');
+ else if(e.d)lines.push((s.projected?'先行便からの試算':s.spot||s.loc||'')+'　'+e.d+'分遅れ');
+ return {title:title+'｜'+record.label,body:lines.join('\n')||record.label,id:'morning',
+  until:Math.min(now+120000,option?now-now%60000+(option.leave-minutes(jst(now).hm)+1)*60000:Infinity),
+  severity:e.kind==='recovery'?'ok':'late',url:'./route.html'};
+}
+async function checkRecord(env,key,record,now,analyze){
+ if(record.options.morning?.enabled){
+  const plan=webMorning(record,now);
+  if(!plan)return;
+  const date=jst(now).ymd;
+  const info=await analyze(plan);
+  if(!info)return;
+  const event=decide(plan,info,record.state?.date===date?record.state.event:undefined);
+  if(!event)return;
+  if(event.notify){
+   const status=await sendPush(env,record.subscription,morningMessage(record,info,event,now));
+   if(status===404||status===410)return env.SUBS.delete(key);
+   if(status<200||status>=300)return;
+  }
+  record.state={date,event};
+  return env.SUBS.put(key,JSON.stringify(record));
+ }
  if(!dueNow(record.options,now))return;
  const parts=await Promise.all(record.legs.map(leg=>boardFor(env,leg.line,leg.from,leg.to).catch(()=>null)));
  if(parts.some(p=>!p))return;
@@ -189,10 +246,15 @@ async function checkRecord(env,key,record,now){
 }
 export async function checkSubscriptions(env,now=Date.now()){
  if(!env.SUBS||!env.VAPID_PRIVATE_KEY)return;
- const list=await env.SUBS.list({prefix:'sub:'});
- for(const entry of list.keys){
-  const raw=await env.SUBS.get(entry.name);
-  if(!raw)continue;
-  try{await checkRecord(env,entry.name,JSON.parse(raw),now)}catch{/* retry next minute */}
- }
+ const analyze=watchCycle(env,now);
+ let cursor;
+ do{
+  const list=await env.SUBS.list({prefix:'sub:',cursor});
+  for(const entry of list.keys){
+   const raw=await env.SUBS.get(entry.name);
+   if(!raw)continue;
+   try{await checkRecord(env,entry.name,JSON.parse(raw),now,analyze)}catch{/* retry next minute */}
+  }
+  cursor=list.list_complete?null:list.cursor;
+ }while(cursor);
 }

@@ -6,6 +6,37 @@ import org.junit.Test
 import java.time.Instant
 
 class RideLinkTest{
+    @Test fun commuterTiming(){
+        val c=a.copy(walk=10,clockMode=2)
+        assertEquals(2,c.json().config().clockMode)
+        assertEquals("今出発",departureLabel(train(656,667),2,10,0L,now))
+        assertEquals("出発まで5分",departureLabel(train(660,674),2,10,0L,now))
+        assertEquals("あと15分",departureLabel(train(660,674),1,10,0L,now))
+    }
+    @Test fun earlierAlternative(){
+        val c=a.copy(walk=5)
+        val plan=AlertPlan(1,"test",listOf(c),morning=Morning(655,680))
+        val before=BoardFeed(listOf(train(660,678,8)))
+        val alt=BoardFeed(listOf(train(656,677)))
+        val s=MorningCheck.assess(plan,listOf(before,alt),now,JSONObject())
+        val r=MorningReport(plan,s,"deadline")
+        assertTrue(r.alternative)
+        assertTrue(r.heading.contains("4分早く"))
+        assertEquals(651,r.suggestion!!.getInt("leave"))
+        assertEquals("deadline",MorningCheck.decide(plan,s,JSONObject()))
+    }
+    @Test fun onlyFreshSameTrain(){
+        val p=AlertPlan(2,"test",listOf(a),morning=Morning(660))
+        val state=JSONObject()
+        fun read(lag:Int,n:Int):JSONObject{
+            val t=train(660,678,lag).copy(validUntil=now+(n+2)*60000L)
+            val old=train(658,675,12).copy(validUntil=now)
+            return MorningCheck.assess(p,listOf(BoardFeed(listOf(old,t))),now+n*60000L,state)
+        }
+        assertEquals(listOf(1),read(1,0).series())
+        assertEquals(1,read(4,1).getInt("trend"))
+        assertEquals(-1,read(3,2).getInt("trend"))
+    }
     private val now=Instant.parse("2026-12-25T01:45:00Z").toEpochMilli()
     private val line=Line(JSONObject("{id:'JR-East.Example',name:'テスト線',stops:[[0,'十条'],[1,'板橋'],[2,'池袋'],[3,'新宿']]}"))
     private val a=Config(line,0,1,to=2)

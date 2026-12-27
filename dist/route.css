@@ -469,3 +469,19 @@ body:has(#nearby[open]){overflow:hidden}
 #tripUndo{position:fixed;bottom:calc(66px + env(safe-area-inset-bottom));right:3%;z-index:8;min-height:44px;background:#324f72;color:white;font-size:14px;padding:0 12px}
 body:has(#tripUndo:not([hidden])) #onTrip{padding-right:108px}
 body:has(#tripUndo:not([hidden])) #onTrip:after,.wide #tripUndo,.tripFocus #onTrip{display:none}
+
+/* Departure guidance stays outside the timetable's time column. */
+#insight{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:clamp(13px,3.7vw,16px);background:#1c2634;color:#bcd8ff;border-radius:10px;padding:10px 12px;gap:5px;margin:0 0 10px;min-height:44px;text-align:left}
+#insight.advisory{background:#2d271c;color:#ffda85}
+#insight span{font-size:.91em;white-space:nowrap}
+#insight[hidden],.wide #insight,body:has(#ridePanel:not([hidden])) #insight{display:none}
+.remaining{color:var(--action);font-variant-numeric:tabular-nums;margin-right:auto;font-size:14px}
+#walkField,#morningFields label{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:52px}
+#walkField input{margin-left:auto;width:82px;text-align:center;border:1px solid #828996;border-radius:8px;padding:8px}
+#walkField[hidden],#webOnly fieldset[hidden]{display:none}
+#leaveForm .setting{display:flex;gap:12px;justify-content:flex-start;align-items:center;padding:14px}
+#leaveForm input[type=radio]{width:20px;height:20px;margin:0;accent-color:#659cef}
+#evidence h3{display:flex;align-items:center;gap:7px;font-size:17px;color:var(--ink)}
+.sampleLine{display:grid;grid-template-columns:auto 1fr auto;align-items:center;border-bottom:1px solid #8885;padding:12px 0;gap:3px 10px;font-variant-numeric:tabular-nums;font-size:15px}
+.sampleLine span,.sampleLine small{font-size:13px;color:var(--muted)}
+.sampleLine small{grid-column:2/-1;text-align:right}

@@ -141,7 +141,7 @@ class TrainMessages:FirebaseMessagingService(){
                 if(kind!=null){
                     val r=MorningReport(rule,info,kind)
                     RailNotice.morning(this,r,begin+p.duration*MINUTE)
-                    state.put("status",r.heading)
+                    state.put("status",r.heading).put("report",info.put("event",kind))
                 }
                 AlertStore.storeState(this,p,state)
             }
