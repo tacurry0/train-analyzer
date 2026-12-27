@@ -56,7 +56,10 @@ class AlertTest {
         assertEquals(477,aboard.time)
         assertEquals("乗換",aboard.action)
         assertEquals(3,aboard.track?.from)
-        assertEquals("新宿　07:55 → 07:57着",aboard.title)
+        // The title prioritizes the onward train. Keep the delayed arrival in the body.
+        assertEquals("新宿　08:01発　余裕わずか",aboard.title)
+        assertTrue(aboard.body.contains("新宿 07:55 → 07:57着"))
+        assertTrue(aboard.body.contains("08:16 → 08:19着"))
         assertEquals(496,aboard.originalEta)
         assertEquals(499,aboard.eta)
     }
@@ -97,7 +100,10 @@ class AlertTest {
         assertEquals(listOf(3,5,7),s.series())
         assertTrue(s.getBoolean("projected"))
         assertEquals(495,s.getInt("arrival"))
-        assertEquals("deadline",MorningCheck.decide(p,s,state))
+        // Other trains' delays are not evidence that this train will miss a deadline.
+        assertFalse(s.getBoolean("evidence"))
+        assertFalse(s.has("option"))
+        assertEquals("delay",MorningCheck.decide(p,s,state))
         assertNull(MorningCheck.decide(p,MorningCheck.assess(p,listOf(BoardFeed(emptyList())),now+4*MINUTE,state),state))
         assertNull(MorningCheck.decide(p,JSONObject("""{"series":[0,0]}"""),state))
         val recovered=JSONObject("""{"series":[0,0],"known":true,"arrival":490,"scheduled":490}""")

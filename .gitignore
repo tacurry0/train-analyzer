@@ -5,3 +5,10 @@ node_modules/
 worker.js
 # Icons are stored as dist/*.png.b64 text
 dist/*.png
+
+# Local Android builds
+android/.gradle/
+android/.kotlin/
+android/app/build/
+android/build/
+android/local.properties

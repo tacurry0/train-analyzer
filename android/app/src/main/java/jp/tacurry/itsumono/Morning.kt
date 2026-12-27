@@ -178,6 +178,10 @@ internal object MorningCheck {
         val prev=state.optString("kind")
         val advisory=s.optBoolean("uncertain")&&!s.optBoolean("projected")&&s.optBoolean("known")&&
             lag>0&&s.has("scheduled")&&s.optInt("arrival")-s.optInt("scheduled")>=5
+        // A forecast can prompt a delay advisory, never a confirmed deadline warning.
+        // Once it does, wait for the actual route before announcing recovery.
+        val pendingArrival=s.optBoolean("projected")&&s.has("arrival")&&s.has("deadline")&&
+            s.optInt("arrival")>s.optInt("deadline")
         val severe=w.urgent&&s.optBoolean("evidence")&&s.has("deadline")&&s.optInt("arrival")>s.optInt("deadline")
         val kind=when{
             severe->"deadline"
@@ -203,7 +207,8 @@ internal object MorningCheck {
         if(kind=="delay"&&prev=="delay"&&d>state.optInt("d")&&!announce)return null
         if(state.has("d"))s.put("previous",state.getInt("d"))
         state.put("kind",kind).put("d",d).put("option",key).put("eta",s.optInt("arrival"))
-            .put("affected",severe||impact>=5).put("eventAt",s.optLong("at"))
+            .put("affected",severe||impact>=5||pendingArrival||
+                (kind=="delay"&&state.optBoolean("affected")&&!s.optBoolean("known"))).put("eventAt",s.optLong("at"))
         if(!announce||kind=="recovery"&&!w.recovery)return null
         return kind
     }

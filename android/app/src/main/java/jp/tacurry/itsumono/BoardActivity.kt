@@ -25,7 +25,7 @@ abstract class BoardActivity:Activity(){
         if(light)setTheme(resources.getIdentifier("TrainLight","style",packageName).takeIf{it!=0}?:android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(state)
     }
-    protected val accent get()=if(light)0xff145bbd.toInt() else 0xff89baff.toInt()
+    protected val accent get()=if(light)0xff145bbd.toInt() else 0xffffcd39.toInt()
     protected val muted get()=if(light)0xff535f70.toInt() else 0xffbcc2cb.toInt()
     protected val mainText get()=if(light)0xff141f2b.toInt() else Color.WHITE
     protected val surface get()=if(light)Color.WHITE else 0xff1e2025.toInt()
@@ -77,8 +77,11 @@ abstract class BoardActivity:Activity(){
         toolbar=top
         action("‹","戻る"){if(tab==null)back() else finish()}
         top.fill(label(title,21,mainText,true))
-        if(tab!=null)action("⚙","設定"){selectTab("preferences")}
+        if(tab!=null&&tab!="bell")action("⚙","設定"){selectTab("preferences")}
+        top.setBackgroundColor(0xff162739.toInt())
+        for(i in 0 until top.childCount)(top.getChildAt(i) as? TextView)?.setTextColor(Color.WHITE)
         root.addView(top)
+        root.addView(View(this).apply{setBackgroundColor(0xffffcd39.toInt())},-1,dp(3))
         val body=stack().apply{setPadding(dp(16),dp(10),dp(16),dp(24))}
         root.addView(ScrollView(this).apply{addView(body)},LinearLayout.LayoutParams(-1,0,1f))
         if(tab!=null){

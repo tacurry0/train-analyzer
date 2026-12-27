@@ -6,20 +6,21 @@ plugins {
 android {
     namespace "jp.tacurry.itsumono"
     compileSdk 35
+    buildToolsVersion "35.0.0"
 
     defaultConfig {
         applicationId "jp.tacurry.itsumono"
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName "4.1"
+        versionCode 18
+        versionName "4.2"
     }
 
     buildTypes {
         debug { applicationIdSuffix ".board" }
         preview {
             initWith debug
-            applicationIdSuffix ".guide"
+            applicationIdSuffix project.hasProperty('sideBySide') ? ".guide42" : ".guide"
             debuggable false
             matchingFallbacks = ['debug']
         }

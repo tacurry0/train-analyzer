@@ -138,5 +138,8 @@ export function decide(p,s,last={}){
      (kind==="delay"||Math.abs((s.arrival||0)-(last.eta||0))<5))return null;
  const notify=kind!=='delay'||(last.kind==='delay'?w.growth!==false&&d>=last.d+w.step:w.initial!==false);
  if(kind==='delay'&&last.kind==='delay'&&d>last.d&&!notify)return null;
- return {kind,key,d,eta:s.arrival||0,affected:!!(risk||impact>=5),notify};
+ // Keep a projected deadline risk pending until the train is observed.
+ const pending=s.projected&&s.deadline!=null&&s.arrival>s.deadline;
+ const affected=!!(risk||impact>=5||pending||kind==='delay'&&last.affected&&!s.known);
+ return {kind,key,d,eta:s.arrival||0,affected,notify};
 }

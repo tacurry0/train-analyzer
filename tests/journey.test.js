@@ -89,6 +89,7 @@ test('駅時刻表の行先だけで小平への停車を判断しない',async 
  assert.equal(r.status,200);
  const out=await r.json();
  assert.equal(out.results[0].first.proxy,true);
+ assert.deepEqual(out.results[0].candidates[0].map(t=>[t.depart,t.arrive,t.proxy]),[[470,500,true]]);
  assert.equal(out.results[0].first.arrival,500);
  assert.equal(out.selection.path[0].evidence.arrival,'departureProxy');
  assert.equal(out.suggestion.tripIds[0],out.selection.path[0].tripId);

@@ -28,8 +28,9 @@ export function observations(part,now=Date.now()){
 export function connections(parts,choices=[],now=Date.now(),buffer=0){
  const day=service(now);
  let threshold=parts[0]?.since??day.minute,prevArrive=null,nextExpiry=Infinity;
+ let invalidated=false;
  const stages=parts.map((part,index)=>{
-  const after=threshold,rows=[],choice=choices[index];
+  const after=threshold,rows=[],choice=invalidated?null:choices[index];
   const key=typeof choice==='string'?choice:choice?.id;
   let aboard=null;
   if(after!==null&&part?.rows&&service(part.ts).ymd===day.ymd){
@@ -62,10 +63,39 @@ export function connections(parts,choices=[],now=Date.now(),buffer=0){
   rows.sort((a,b)=>a.depart-b.depart||a.time-b.time);
   if(aboard)rows.unshift(aboard);
   const picked=rows.find(r=>r.id===key)||rows[0]||null;
+  if(key&&picked?.id!==key)invalidated=true;
   const arrive=prevArrive;
   prevArrive=picked?.arrive??null;
   threshold=prevArrive===null?null:prevArrive+buffer;
   return {after,arrive,rows,picked};
  });
  return {stages,nextExpiry};
+}
+
+// Preserve the row under the finger when the second train is selected.
+// A pick from the longer list opens a new window.
+export function candidatePair({rows,picked},anchor){
+ if(!picked)return [];
+ const i=rows.indexOf(picked),a=rows.findIndex(t=>t.id===anchor);
+ const start=a>=0&&i===a+1?a:Math.max(0,Math.min(i,rows.length-2));
+ return rows.slice(start,start+2);
+}
+
+export function boardHeading(line,from,to){
+ let dir=Math.sign(to-from);
+ const loop=line.id==='JR-East.Yamanote',n=line.stops.length;
+ if(loop&&Math.abs(to-from)>n/2)dir*=-1;
+ const dirCode=dir>0?line.asc:line.desc;
+ const turn=loop&&dirCode?(/Inner/i.test(dirCode)?'（内回り）':/Outer/i.test(dirCode)?'（外回り）':''):'';
+ const target=line.stops[to][1];
+ let destinations;
+ if(loop){
+  const hubs=[];
+  for(let k=1;k<n&&hubs.length<2;k++){
+   const stop=line.stops[(from+k*dir+n)%n][1];
+   if(/^(池袋|上野|東京|品川|渋谷|新宿)$/.test(stop)&&!hubs.includes(stop))hubs.push(stop);
+  }
+  destinations=hubs.length?hubs:[target];
+ }else destinations=[...new Set([target,line.stops[dir>0?n-1:0][1]])];
+ return {title:line.name+turn,direction:destinations.join('・')+'方面',loop};
 }

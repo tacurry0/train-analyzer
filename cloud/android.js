@@ -20,7 +20,8 @@ export const androidReady=env=>!!client(env);
 export function androidConfig(req,env){
  const app=new URL(req.url).searchParams.get('app');
  const primary=client(env);
- const cfg=primary?.packageName===app?primary:primary&&client(env,env.FCM_CLIENT_GUIDE);
+ const cfg=primary&&[primary,client(env,env.FCM_CLIENT_GUIDE),client(env,env.FCM_CLIENT_GUIDE42)]
+  .find(c=>c&&c.packageName===app&&c.projectId===primary.projectId);
  if(cfg&&cfg.packageName===app&&cfg.projectId===primary.projectId)return json(cfg);
  return json({enabled:false},503);
 }

@@ -3,10 +3,10 @@ import {checkedBoard,compare,missed,transferOffer} from './decision.js';
 import {leaveLabel,observe,signals} from './commute.js';
 import {minutes} from './core.js';
 import {nearby,sheet} from './nearby.js';
-import {atStation,loadBoard,fastest,baseline,searchBoards} from './boards.js';
+import {atStation,loadBoard,fastest,searchBoards} from './boards.js';
 import {savedChoices,legacyStation} from './startup.js';
 import {position} from './position.js';
-import {connections,observations} from './connection.js';
+import {connections,observations,candidatePair,boardHeading} from './connection.js';
 import {canon,makeGraph} from './network.js';
 import {jst,dayLabel,isTime} from './core.js';
 import {hm,service,changes,describe,inWindow} from './jc-data.js';
@@ -20,10 +20,12 @@ function btn(text,cb,cls=''){
 }
 function read(k,defaultValue){try{return JSON.parse(localStorage.getItem('rail-v1-'+k))??defaultValue}catch{return defaultValue}}
 function save(k,x){try{localStorage.setItem('rail-v1-'+k,JSON.stringify(x))}catch{$('feedback').textContent='このブラウザでは設定を保存できません。'}}
-function validate(s){return s&&[1,3,5,10].includes(s.limit)&&(s.transfer===undefined||[0,3,4,5,10].includes(s.transfer))&&isTime(s.start)&&isTime(s.end)&&s.start<s.end&&Array.isArray(s.days)&&s.days.length&&s.days.every(d=>Number.isInteger(d)&&d>=0&&d<7)}
+const transferMinutes=[0,1,2,3,4,5,6,7,8,10,15];
+$('transferTime').replaceChildren(...transferMinutes.map(n=>new Option(n+'分',String(n))));
+function validate(s){return s&&[1,3,5,10].includes(s.limit)&&(s.transfer===undefined||transferMinutes.includes(s.transfer))&&isTime(s.start)&&isTime(s.end)&&s.start<s.end&&Array.isArray(s.days)&&s.days.length&&s.days.every(d=>Number.isInteger(d)&&d>=0&&d<7)}
 let p=read('options',null);
-if(!validate(p))p={days:[1,2,3,4,5],skip:true,limit:3,start:'08:15',end:'08:45',transfer:3};
-p.transfer??=3;
+if(!validate(p))p={days:[1,2,3,4,5],skip:true,limit:3,start:'08:15',end:'08:45',transfer:4};
+p.transfer??=4;
 let graph,variants=[],legs=[],selected,bookmarks=read('favorites',[]);
 if(!Array.isArray(bookmarks))bookmarks=[];
 let trainChoices=[],observeOpen=[],autoTimer,summaryEl;
@@ -45,7 +47,7 @@ function chip(line){
 }
 function inputBox(id,title){
  const host=$(id),input=el('input'),list=el('div','','suggestions'),label=el('label',title);
- input.id=id+'Text';label.htmlFor=input.id;input.placeholder='駅名を入力';input.autocomplete='off';input.spellcheck=false;input.maxLength=45;
+ input.id=id+'Text';label.htmlFor=input.id;input.placeholder=({origin:'出発駅を入力',destination:'到着駅を入力'})[id]||'駅名を入力';input.autocomplete='off';input.spellcheck=false;input.maxLength=45;
  list.id=id+'Menu';list.hidden=true;list.setAttribute('role','listbox');
  input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
  input.enterKeyHint='search';
@@ -57,11 +59,11 @@ function inputBox(id,title){
   if(!options[i])return;
   input.value=options[i].name;close();$('alert').textContent='';input.blur();
   if(id==='stationInput')return enterStation(options[i].key);
-  if(id==='origin')return bBox.input.focus();
+  if(id==='origin'){syncWalk();return bBox.input.focus()}
   if(!aBox.resolve())return aBox.input.focus();
   if(!$('mid').hidden&&!viaBox.resolve())return viaBox.input.focus();
   if(!bBox.resolve())return bBox.input.focus();
-  if(!$('atTime').required||$('atTime').value)lookup();
+  $('go').focus();
  }
  function show(){
   if(!graph)return;
@@ -106,26 +108,42 @@ function savedSearches(){
  return savedChoices({station:read('station',''),stationPicked:read('stationPicked',false),last:read('last',null),
   recent:read('recent',[]),stations:stationFav,favorites:bookmarks,routine:read('routine',{}),stationPrefs:read('prefs-'+legacyStation,{})});
 }
-const stationBox=inputBox('stationInput','駅を検索');
+const stationBox=inputBox('stationInput','駅の発車標');
 const aBox=inputBox('origin','乗車駅'),bBox=inputBox('destination','降車駅'),viaBox=inputBox('mid','乗換駅');
 function viaMode(on){$('mid').hidden=$('del').hidden=!on;$('add').hidden=on;if(!on)viaBox.input.value=''}
 $('add').onclick=()=>{viaMode(true);viaBox.input.focus()};
 $('del').onclick=()=>viaMode(false);
-$('swap').onclick=()=>{[aBox.input.value,bBox.input.value]=[bBox.input.value,aBox.input.value];if(graph&&aBox.resolve()&&bBox.resolve())lookup()};
+$('swap').onclick=()=>{[aBox.input.value,bBox.input.value]=[bBox.input.value,aBox.input.value];syncWalk()};
 function fail(text){$('alert').textContent=text}
 function fill(q){setWhen(q);aBox.input.value=name(q.a);bBox.input.value=name(q.b);viaMode(!!q.via);if(q.via)viaBox.input.value=name(q.via)}
 const native=new URLSearchParams(location.search).get('android')==='1' && navigator.userAgent.includes('TrainAnalyzer/');
+function syncWalk(){
+ const key=aBox.resolve();
+ $('accessTime').value=walkAt(key);
+ $('accessTime').dataset.key=key;
+}
+$('routeEdit').onclick=()=>editRoute($('editor').hidden);
+$('newQuery').onclick=()=>openSearch(true);
+$('fromBoard').onclick=()=>$('addDest').click();
+for(const [key,id] of [['favHome','saved'],['alertsHome','bell'],['settingsHome','preferences']]){
+ $(key).onclick=()=>$(id).click();
+}
+aBox.input.addEventListener('change',syncWalk);
 function editRoute(open){
+ if(open){$('transferTime').value=p.transfer;syncWalk();$('routeOptions').open=!!selected}
+ $('routeEdit').setAttribute('aria-expanded',String(open));
+ $('routeEdit').lastChild.textContent=open?'発車標に戻る':'検索条件';
+ document.body.classList.toggle('editingRoute',open);
  $('editor').hidden=!open;
  $('trip').setAttribute('aria-expanded',String(open));
- if(open)$('editor').scrollIntoView({block:'nearest'});
+ if(open&&selected)window.scrollTo(0,0);
 }
 $('trip').onclick=()=>{
  if(!selected)return;
  editRoute($('editor').hidden);
  if(!$('editor').hidden)bBox.input.focus();
 };
-let twoRides=read('twoRides',false)===true;
+let twoRides=read('twoRides',true)===true;
 const origin=()=>stationMode?stationKey:selected?.a;
 const walkAt=key=>Math.min(60,Math.max(0,parseInt(read('walk-'+key,0),10)||0));
 let clockMode=read('clockMode','clock'),atStationUntil=0,atStationKey='';
@@ -308,7 +326,10 @@ function applyDeparture(){
 }
 $('leaveForm').onsubmit=e=>{
  e.preventDefault();
- if(origin())save('walk-'+origin(),Number($('walkMin').value));
+ if(origin()){
+  save('walk-'+origin(),Number($('walkMin').value));
+  if(!$('editor').hidden&&aBox.resolve()===origin())syncWalk();
+ }
  clockMode=$('leaveForm').elements.clockMode.value;save('clockMode',clockMode);
  atStationUntil=0;walkingTrip=null;save('onFoot',null);
  $('departPage').close();$('preferencesPanel').close();$('analysis').close();applyDeparture();
@@ -339,7 +360,12 @@ if(!native){
 }
 function openNotifications(){
  if(native)location.href='/android-notifications';
- else $('notifications').showModal();
+ else if(!selected||stationMode||!legs.length){
+  const body=menu('通知');
+  body.append(el('h3','朝の見守り'),el('p','いつもより早く家を出る必要があるときにお知らせします。'),
+   btn('通知する経路を選ぶ',()=>{$('stationMenu').close();openSearch(false,stationKey);(aBox.resolve()?bBox:aBox).input.focus()},'primary'),
+   btn('通知設定を開く',()=>{$('stationMenu').close();$('notifications').showModal()},'outline'));
+ }else $('notifications').showModal();
 }
 $('bell').onclick=openNotifications;
 if(native){
@@ -414,12 +440,19 @@ function lookup(q){
  if(query.a===query.b||[query.a,query.b].includes(query.via))return fail('乗車駅・降車駅・乗換駅に異なる駅を指定してください。');
  const paths=graph.search(query.a,query.b,query.via);
  if(!paths.length)return fail('対応路線でつながる経路が見つかりません。駅名と乗換駅を確認してください。');
+ if(!q){
+  p.transfer=Number($('transferTime').value);
+  save('options',p);
+  if($('accessTime').dataset.key===query.a)save('walk-'+query.a,Number($('accessTime').value));
+  preferenceLabels();settingsLabel();
+ }
  leaveStation();
  editRoute(false);
  if(!q&&$('when').value!=='now'){
   query.when=$('when').value;query.at=$('atTime').value;
  }else if(q&&!q.keepTime){deleteTime(query)}
  variants=paths;selected={...query};fill(selected);fail('');
+ window.scrollTo(0,0);
  pick(Math.max(0,paths.findIndex(v=>sig(v)===query.id)));
 }
 $('search').onsubmit=e=>{e.preventDefault();lookup()};
@@ -456,7 +489,7 @@ function fillChoiceSummaries(){
 function pick(index,request=null){
  requestedPlan=request;
  clearRevert();
- stop();trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',{...cleanQuery(selected),picked:true});remember({ ...selected,description:planText(legs)});
+ stop();rowAnchors.length=0;trainChoices=[];observeOpen=[];legs=variants[index];selected.id=sig(legs);save('last',{...cleanQuery(selected),picked:true});remember({ ...selected,description:planText(legs)});
  openInfo.clear();
  $('trip').replaceChildren(document.createTextNode(name(selected.a)),el('span','→'),document.createTextNode(name(selected.b)));$('pin').hidden=false;pinLabel();
  $('choices').hidden=true;
@@ -478,6 +511,7 @@ function pinLabel(){
  const exists=bookmarks.some(b=>b.id===selected.id);
  $('pin').setAttribute('aria-pressed',String(exists));
  $('pin').setAttribute('aria-label',exists?'保存済みの経路を表示':'経路を保存');
+ $('pin').lastElementChild.textContent=exists?'お気に入り済み':'お気に入りに追加';
 }
 $('pin').onclick=()=>{
  if(bookmarks.some(b=>b.id===selected.id))return $('saved').click();
@@ -544,14 +578,95 @@ for(const key of ['times','approach'])$(key).onclick=()=>{
  mode=key;save('mode',mode);syncMode();if(stationMode)drawStation();else draw();
 };
 syncMode();
-function displayBand(leg,line,i,count){
- const band=el('div','','boardTitle');
- band.setAttribute('aria-label',name(leg.a)+'駅 '+line.name+' '+name(leg.b)+'方面');
- band.append(chip(line),el('span',name(leg.a)+' → '+name(leg.b),'wideStation'));
- const more=btn('前後の便',()=>openNearby(i),'moreTrains');
- more.setAttribute('aria-label',name(leg.a)+'駅 '+line.name+'の前後の便');
- band.append(more);
- return band;
+const rowAnchors=[];
+const shortClock=m=>hm(m).replace(/^0/,'');
+function arrivalClock(t){
+ const changed=t.arrival!=null&&t.arrival!==t.arrive;
+ const clock=el('span','','hubclock'+(changed?' revised':''));
+ if(t.departureProxy||t.approx)clock.append(el('span','≈','was'));
+ if(changed)clock.append(el('span',shortClock(t.arrival),'was'),el('span','→','flow'));
+ clock.append(el('time',shortClock(t.arrive),'eta'),el('span','着','unit'));
+ return clock;
+}
+function interchange(i){
+ const previous=legs[i-1],leg=legs[i],train=shown[i-1];
+ const link=el('div','','connector'),joint=el('span','','joint');
+ joint.style.setProperty('--up',getLine(previous).color);
+ joint.style.setProperty('--down',getLine(leg).color);
+ joint.append(el('span'));
+ link.append(joint,el('strong',name(previous.b),'hub'));
+ if(train?.arrive!=null)link.append(arrivalClock(train));
+ if(previous.b!==leg.a)link.append(el('span','徒歩 → '+name(leg.a),'walkLink'));
+ return link;
+}
+function chooseRow(index,train){
+ const previous=trainChoices.slice(),route=legs;
+ trainChoices=train?[...shown.slice(0,index),train]:shown.slice(0,index);
+ rowAnchors.length=index+1;
+ draw();notify(false);
+ undoChoice(()=>{if(route===legs){trainChoices=previous;draw();notify(false)}});
+}
+function routeSign(index,stage,info,map){
+ const leg=legs[index],line=getLine(leg),{picked}=stage;
+ const {title,direction,loop}=boardHeading(line,leg.from,leg.to);
+ const frame=el('section','','lcdboard dual'),glass=el('div','','lcdglass');
+ const color=/^#[a-f0-9]{6}$/i.test(line.color)?line.color:'#5891cb';
+ frame.style.setProperty('--line',color);frame.style.setProperty('--rail',color);
+ frame.append(glass);
+ const fixed=!!picked&&trainChoices[index]?.id===picked.id;
+ const detail=()=>picked?detailsFor({...leg,line},picked,{info,index,fixed,choose:()=>chooseRow(index,fixed?null:picked)}):openNearby(index);
+ const head=btn('',detail,'sighead');
+ head.setAttribute('aria-label',name(leg.a)+'駅 '+title+' '+direction+'・列車詳細');
+ if(line.code)head.append(el('span',line.code,'linecode'));
+ head.append(el('span',title,'linetitle'),el('span',direction,'desc'));
+ glass.append(head);
+ if(!picked){head.disabled=true;return frame}
+ const pair=candidatePair(stage,rowAnchors[index]);
+ rowAnchors[index]=pair[0].id;
+ const rows=twoRides&&!map?pair:[picked];
+ for(const t of rows){
+  const active=t===picked,late=t.depart!==t.time;
+  const row=btn('',active?detail:()=>chooseRow(index,t),'lcdrun'+(late?' retimed':''));
+  row.setAttribute('aria-pressed',String(active));
+  const kind=loop?'山手線':t.kind||'種別不明';
+  const tint=loop?'#b5e54f':/特急/.test(kind)?'#ff7787':/急行|特快/.test(kind)?'#ff9752':/快速/.test(kind)?'#ffcb57':'#73d6ff';
+  row.style.setProperty('--kindink',tint);
+  const marker=el('span',active?'▶':'','pointermark');
+  const spec=el('span','','spec');
+  spec.append(el('strong',kind,'lcdkind'+(kind.length===2?' short':kind.length>4?' long extended':kind.length===4?' long':'')));
+  if(t.past)spec.append(el('small',Number.isInteger(t.pastDelay)?'記録':'時刻表'));
+  if(!index&&!t.past&&!selected.when&&clockMode!=='clock'&&!liveRide?.aboard&&!map){
+   spec.append(el('small',leaveLabel(t.depart,Date.now(),walking(),clockMode==='home'&&!atPlatform()?'home':'train')));
+  }
+  const dep=el('span','','travelclock leaving'+(late?' delayed':'')+(late&&t.depart%1440>=600?' four':''));
+  if(late)dep.append(el('span',shortClock(t.time)+' →','timediff'));
+  dep.append(el('b',shortClock(t.depart)),el('small','発'));
+  if(!late&&(!Number.isInteger(t.delay)||t.seconds>0)){
+   const signal=el('i','','signal '+(t.seconds>0?'slight':'unknown'));
+   signal.title=t.seconds>0?'1分未満の遅れ':'遅れ未確認';
+   dep.append(signal);
+  }
+  const right=el('span','','rightpair');
+  const bound=loop&&(!t.end||/回り|山手線|方面/.test(t.end))?direction:t.end||'行先不明';
+  const end=el('strong',bound,'terminal'+(loop?' loop':'')+(bound.length>7?' long':''));
+  if(!/(行|行き|方面|回り|行先不明)$/.test(bound))end.append(el('small','行'));
+  right.append(end);
+  if(t.arrive!=null){
+   const sub=el('span','','alight');
+   const eta=el('span','','travelclock arriving'+(t.arrive!==t.arrival?' adjusted':''));
+   eta.append(el('b',(t.departureProxy?'≈':'')+shortClock(t.arrive)),el('small','着'));
+   sub.append(el('span',name(leg.b),'letplace'),eta);
+   right.append(sub);
+  }
+  row.append(marker,spec,dep,right);
+  row.setAttribute('aria-label',[kind,dep.textContent,end.textContent,right.children[1]?.textContent||'',
+   Number.isInteger(t.delay)?describe(t):'遅れ未確認',active?'選択中・詳細を見る':'この便を選択'].join(' '));
+  glass.append(row);
+ }
+ if(map)glass.append(showPosition(picked,index));
+ glass.append(btn(index?'ほかの便 ﹀':'前後の便 ﹀',()=>openNearby(index),'reveal'));
+ if(native&&picked.past)glass.append(btn('この電車に乗った',()=>pickRide(index,picked),'pastSelect'));
+ return frame;
 }
 function showPosition(t,index,b){
  const leg=b||legs[index],track=position(b?.line||getLine(leg),leg,t.loc);
@@ -571,21 +686,9 @@ function showPosition(t,index,b){
  });
  return host;
 }
-function renderRow(t,index,chosen,b,info){
- const fixed=!b&&trainChoices[index]?.id===t.id;
- const choose=()=>{
-  trainChoices.length=index;
-  if(!fixed)trainChoices[index]=t;
-  draw();notify(false);
- };
- const row=btn('',()=>{
-  if(b)return detailsFor(b,t);
-  const leg=legs[index];
-  detailsFor({...leg,line:getLine(leg)},t,{info,choose,fixed,index});
- },'ride');
+function stationRow(t,b){
+ const row=btn('',()=>detailsFor(b,t),'ride');
  if(t.past)row.classList.add('previousTrain');
- row.setAttribute('aria-pressed',String(fixed));
- if(chosen)row.classList.add('picked');
  const timing=el('span','','timing'),kind=el('strong',t.kind||'種別不明','trainKind');
  const live=Number.isInteger(t.delay)&&t.delay>=0;
  const late=t.depart!==t.time;
@@ -601,26 +704,15 @@ function renderRow(t,index,chosen,b,info){
  timing.append(el('time',hm(t.depart)));
  const dest=el('strong',t.end||'行先不明','endName');
  if(t.end&&!/(行|行き|回り|方面|行先不明)$/.test(t.end))dest.append(el('small','行'));
- const approx=t.approx||t.departureProxy;
- const arrival=b||t.arrive==null?'':name(legs[index].b)+(approx?' ≈ ':' ')+hm(t.arrive)+' 着';
  const flags=el('span','','flags');
- if(fixed){
-  const pin=$('pin').firstElementChild.cloneNode(true);
-  pin.setAttribute('class','fixedPin');flags.append(pin);
- }
  if(t.past)flags.append(el('span',live||Number.isInteger(t.pastDelay)?'記録':'時刻表','pastTag'));
- if(!index&&!t.past&&(b||!selected?.when)&&clockMode!=='clock'&&!liveRide?.aboard){
+ if(!t.past&&clockMode!=='clock'&&!liveRide?.aboard){
   const why=clockMode==='home'&&!atPlatform()?'home':'train';
   if(t.depart>=service(Date.now()).minute+(why==='home'?walking():0))
    flags.append(el('span',leaveLabel(t.depart,Date.now(),walking(),why),'remaining'));
  }
- if(t.platform)flags.append(el('span',t.platform+'番線','platform'));
- if(arrival&&!chosen){
-  const tag=el('span','','arrivalTag');
-  tag.append(name(legs[index].b)+' ',timePair(t.arrival,t.arrive,approx),' 着');
-  flags.append(tag);
- }
- row.setAttribute('aria-label',[kind.textContent,hm(t.depart)+'発',dest.textContent,live?describe(t):'遅れ未確認',arrival,'列車詳細'].join(' '));
+
+ row.setAttribute('aria-label',[kind.textContent,hm(t.depart)+'発',dest.textContent,live?describe(t):'遅れ未確認','列車詳細'].join(' '));
  row.append(kind,timing,dest,flags);
  return row;
 }
@@ -708,7 +800,7 @@ function showInsight(items,now,detail=false){
 const openInfo=new Set();
 function draw(automatic=false){
  clearTimeout(expiryTimer);
- if(automatic&&postpone())return;
+ if(automatic&&shown.some(Boolean)&&postpone())return;
  if(stationMode)return;
  const hero=$('arrivalHero');hero.hidden=true;hero.replaceChildren();
  const list=$('legs');list.replaceChildren();list.classList.toggle('many',legs.length>1);
@@ -726,28 +818,17 @@ function draw(automatic=false){
  }
  $('journeyTools').hidden=!shown[0]||!!past||!shown.at(-1);
  $('tryLater').hidden=!!selected?.when;
- $('travel').textContent=native?'案内開始':shown[0]?.depart<=service(now).minute+1?'乗った':trainChoices[0]?'選択中':'この便で行く';
+ $('travel').textContent=native?'案内開始':shown[0]?.depart<=service(now).minute+1?'乗った':'この便で行く';
  $('timeHint').hidden=!selected?.when;
  $('timeHint').textContent=selected?.when==='last'?'本日の終電　×':(selected?.at||'')+(selected?.when==='arrive'?' 着まで':' 発以降')+'　×';
- quality(activeRows,stages.flatMap(s=>s.picked?[s.picked]:[]));
+ quality(activeRows,stages.flatMap((s,i)=>twoRides&&mode!=='approach'?candidatePair(s,rowAnchors[i]):s.picked?[s.picked]:[]));
 
  const first=stages[0]?.picked,last=stages.at(-1)?.picked;
- const original=baseline(past?filtered:activeRows,first,now,p.transfer);
  renderDecision(stages,now);
  if(summaryEl)summaryEl.replaceChildren();
  if(first&&last&&last.arrive!=null){
-  const planned=original.length===legs.length?original.at(-1):null;
-  const changed=planned&&original.some((r,i)=>r.time!==stages[i].picked.time||r.number!==stages[i].picked.number);
-  const old=changed&&stages.slice(1).some((s,i)=>trainChoices[i+1]?.id===s.picked.id)?last.arrival:planned?.arrival??last.arrival;
-  const est=stages.some(s=>s.picked.approx||s.picked.departureProxy);
-  const main=el('div','','heroTime');
-  const mixed=stages.some(s=>!Number.isInteger(s.picked.delay));
-  main.append(timePair(old,last.arrive,est||mixed),el('small','着'));
-  main.setAttribute('aria-label',name(selected.b)+' '+hm(last.arrive)+'着'+(mixed?' 時刻表を含む':''));
-  const sub=el('div','','heroMeta');
-  sub.append(el('strong',(last.arrive-first.depart)+'分'),el('span',legs.length===1?'直通':'乗換 '+(legs.length-1)+'回'));
-  hero.append(sub,main);hero.hidden=false;
-
+  hero.append(arrivalClock(last));hero.hidden=false;
+  hero.setAttribute('aria-label',name(selected.b)+' '+hm(last.arrive)+'着');
  }
  let next=Math.min(60000-now%60000,nextExpiry-now);
  legs.forEach((leg,i)=>{
@@ -758,34 +839,7 @@ function draw(automatic=false){
    $('feedback').textContent='選んだ便が候補から外れたため、乗り継ぎを更新しました。';
   }
   if(picked&&trainChoices[i]?.id===picked.id&&picked.at)trainChoices[i]=picked;
-  if(i){
-   const link=el('div','','transfer');
-   const same=legs[i-1].b===leg.a;
-   link.style.setProperty('--before',getLine(legs[i-1]).color);link.style.setProperty('--after',line.color);
-   link.append(el('strong',same?name(leg.a):name(legs[i-1].b)+' → '+name(leg.a)+' 徒歩'));
-   if(stages[i].arrive!=null&&picked){
-    const wait=picked.depart-stages[i].arrive;
-    const prev=stages[i-1].picked,planned=original[i];
-    const pair=el('div','','pairTime');
-    pair.append(timePair(prev.arrival,prev.arrive,prev.approx||prev.departureProxy||!Number.isInteger(prev.delay)),el('small','着'));
-    const change=btn('乗換 '+wait+'分',()=>$('prefs').click(),'changeTime'+(wait<=p.transfer+1?' tight':''));
-    change.setAttribute('aria-label','乗換 '+wait+'分、必要な乗り換え時間を変更');
-    link.append(pair,change);
-    if(prev.destinationPlatform)link.append(el('small',prev.destinationPlatform+'番線着'));
-    if(planned&&planned.time!==picked.time){
-     const was=data.rows.find(x=>x.time===planned.time&&x.number===planned.number);
-     const left=planned.time+(was?.until>now?Math.max(0,was.delay||0):0)-prev.arrive;
-     if(left<p.transfer)link.append(el('small',prev.departureProxy?'到着は目安・乗換に注意':hm(planned.time)+'発は'+(left<0?'接続できない':'乗換'+left+'分の')+'ため '+hm(picked.depart)+'発に変更','changeReason'));
-    }
-   }else link.append(el('span',after==null?'接続確認中':hm(after)+' 以降'));
-   if(lost)link.append(el('small',picked?'固定した便に接続できないため変更しました':'固定した便に接続できません','missed'));
-   else if(after!=null&&data?.rows&&!picked&&!data.unavailable&&!data.unverified)link.append(el('small','接続できる便がありません','missed'));
-   list.append(link);
-  }
-  const panel=el('section','','lineBoard');
-  panel.style.setProperty('--rail',/^#[0-9A-Fa-f]{6}$/.test(line.color)?line.color:'#56bda0');
-  panel.dataset.code=line.code;
-  panel.append(displayBand(leg,line,i,rows.length));
+  if(i)list.append(interchange(i));
   const info=el('details','','extraInfo');
   info.append(el('summary','運行状況'));
   info.open=openInfo.has('board'+i);
@@ -806,6 +860,7 @@ function draw(automatic=false){
    info.append(d);
   }
   if(!data?.scheduled&&data?.count&&data.count.trips&&service(data.ts).ymd===service(now).ymd)info.append(situation(data,i,now));
+  const panel=routeSign(i,stages[i],info,mode==='approach');
   const cancelled=(data?.rows||[]).filter(t=>t.cancelled===true&&t.at&&t.until>now&&t.time>=after);
   if(cancelled.length)panel.append(el('div','運休　'+cancelled.map(t=>hm(t.time)+' '+(t.kind||'')+' '+(t.end||'')).join(' ／ '),'cancelled'));
   if(!data||data.error||!rows.length){
@@ -813,14 +868,6 @@ function draw(automatic=false){
    const msg=data?.unverified?'停車を確認できません。':filtered[i]?.outOfRange?'過去の検索は同じ営業日の3時間前までです。':back&&!rows.length&&data?.rows?'この時間の記録はありません。'+(native?'乗った便の時刻を手入力できます。':''):i===0&&selected.when&&data?.rows?.length&&!rows.length&&activeRows.every(d=>d?.rows)?'指定条件で乗り継げる便がありません。':!data?'列車を確認しています…':after===null?'前の区間の到着時刻がわからないため、乗り継ぎを表示できません。':data.error||(data.unavailable==='table'?'時刻表を取得できません。':!data.count.table?'この路線の列車時刻表は本日取得できません。':!data.count.trips?'直通の停車列車を確認できません。乗換駅を指定して再検索してください。':i?hm(after)+' 以降に乗り継げる本日の便はありません。':'本日の乗車候補はありません。');
    panel.append(el('div',msg,'empty'));
   }else{
-   const map=mode==='approach';
-   const visible=twoRides&&!map?[picked,...rows.filter(t=>t.depart>=picked.depart&&t.id!==picked.id).slice(0,1)]:[picked];
-   panel.classList.toggle('hasDelay',visible.some(t=>t.depart!==t.time));
-   for(const t of visible){
-    panel.append(renderRow(t,i,t===picked,null,info));
-    if(map&&t===picked)panel.append(showPosition(t,i));
-    if(native&&t===picked&&picked?.past)panel.append(btn('乗った',()=>pickRide(i,picked),'pastSelect'));
-   }
    if(data.unavailable==='live'&&info.childElementCount===1)info.append(el('p','現在、列車位置を取得できません。'));
    if(data.scheduled)info.append(el('p','現在は時刻表を表示しています。'));
    if(data.message)panel.append(btn('運行情報あり　›',()=>detailsFor({...leg,line},picked,{info}),'serviceNote'));
@@ -959,7 +1006,7 @@ $('edit').onclick=$('prefs').onclick=()=>{
  $('settings').querySelector('h2').textContent=native?'乗り換え時間':'乗り換え・通知設定';
  $('days').replaceChildren(...[1,2,3,4,5,6,0].map(i=>option(i,'日月火水木金土'[i],'day',p.days.includes(i),'checkbox')));
  $('limits').replaceChildren(...[1,3,5,10].map(i=>option(i,i+'分','limit',p.limit===i,'radio')));
- $('transfers').replaceChildren(...[0,3,4,5,10].map(i=>option(i,i+'分','transfer',p.transfer===i,'radio')));
+ $('transfers').replaceChildren(...transferMinutes.map(i=>option(i,i+'分','transfer',p.transfer===i,'radio')));
  $('morningOn').checked=!!p.morning?.enabled;
  $('wake').value=p.morning?.wake||'06:30';$('usualLeave').value=p.morning?.leave||'07:40';
  $('arriveBy').value=p.morning?.deadline||'';
@@ -986,7 +1033,7 @@ $('options').onsubmit=e=>{
    $('error').textContent='見守り開始は3時以降で出発の230分前まで、到着は出発後に指定してください。';return;
   }
  }
- p=next;save("options",p);settingsLabel();$("settings").close();$("preferencesPanel").close();variantCache.clear();if(!stationMode&&legs.length){draw();notify(false)}stop("設定を保存しました。");syncPush();
+ p=next;$('transferTime').value=p.transfer;save("options",p);settingsLabel();$("settings").close();$("preferencesPanel").close();variantCache.clear();if(!stationMode&&legs.length){draw();notify(false)}stop("設定を保存しました。");syncPush();
 };
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 async function init(){
@@ -1148,6 +1195,19 @@ function timePair(old,next,approx=false){
  node.append(el('time',hm(next)));return node;
 }
 function tabs(ready=true){
+ document.body.classList.toggle('searching',!ready);
+ document.body.classList.toggle('itinerary',ready&&!stationMode);
+ $('homeActions').hidden=ready;
+ $('newQuery').hidden=!ready;
+ $('journeyTools').after($('newQuery'));
+ $('fromBoard').hidden=!ready||!stationMode;
+ $('startPanel').hidden=ready;
+ $('routeEdit').hidden=stationMode||!ready;
+ if(!stationMode&&ready){
+  document.querySelector('header .tools').before($('pin'));
+  $('trip').after($('arrivalHero'));
+  $('journeyTools').after($('decision'),$('insight'));
+ }
  $('decision').hidden=true;
  for(const id of ['byStation','byRoute']){
   if((id==='byStation')===stationMode)$(id).setAttribute('aria-current','page');
@@ -1156,10 +1216,11 @@ function tabs(ready=true){
  $('byStation').setAttribute('aria-pressed',stationMode);
  $('byRoute').setAttribute('aria-pressed',!stationMode);
  $('stationHead').hidden=$('chronological').hidden=!stationMode;
+ if(stationMode||!ready)$('pin').hidden=true;
  const viewing=stationMode&&ready;
  document.body.classList.toggle('atBoard',viewing);
  $('stationHeading').hidden=$('stationMore').hidden=!viewing;
- if(viewing)document.querySelector('header .tools').before($('stationHeading'));
+ if(viewing){document.querySelector('header .tools').before($('stationHeading'));$('legs').before($('insight'))}
  else $('stationHead').prepend($('stationHeading'));
  $('folded').hidden=true;
  $('locate').hidden=!stationMode||ready;
@@ -1252,19 +1313,21 @@ $('stationForm').onsubmit=e=>{
 function quickSearch(){
  const host=$('quickSearch'),seen=new Set();
  host.replaceChildren();
- const groups=[['お気に入り',stationMode?stationFav.map(station=>({station})):bookmarks],
+ const unified=document.body.classList.contains('searching');
+ const groups=[['お気に入り',unified?[...stationFav.map(station=>({station})),...bookmarks]:stationMode?stationFav.map(station=>({station})):bookmarks],
   ['最近の検索',savedSearches().recent]];
  for(const [title,items] of groups){
   const buttons=[];
   for(const q of items){
-   if(stationMode ? !graph.stations.has(q.station) : !jrRoute(q))continue;
+   if(!unified&&stationMode!==!!q.station)continue;
+   if(q.station?!graph.stations.has(q.station):!jrRoute(q))continue;
    const key=q.station||q.id||label(q);
    if(seen.has(key))continue;
    seen.add(key);
-   const button=btn(stationMode?name(q.station)+'駅':label(q),()=>stationMode?enterStation(q.station):lookup(q));
+   const button=btn(q.station?name(q.station)+'駅':label(q),()=>q.station?enterStation(q.station):lookup(q));
    button.append(el('span','›'));
    buttons.push(button);
-   if(buttons.length===5)break;
+   if(buttons.length===(unified?2:5))break;
   }
   if(buttons.length)host.append(el('h3',title),...buttons);
  }
@@ -1276,12 +1339,11 @@ function openSearch(station,from=''){
  $('legs').replaceChildren();$('chooser').replaceChildren();$('choices').hidden=true;
  $('pin').hidden=true;
  fail('');
- if(station){
-  stationMode=true;stationKey='';boards=[];stationBox.input.value='';
-  editRoute(false);tabs(false);$('stationForm').hidden=false;
- }else{
-  leaveStation(false);fill({a:from,b:''});editRoute(true);
- }
+ stationKey='';boards=[];stationBox.input.value='';
+ if(station){stationMode=true;tabs(false)}else leaveStation(false);
+ $('stationHead').hidden=$('stationForm').hidden=$('locate').hidden=false;
+ fill({a:from,b:''});editRoute(true);
+ window.scrollTo(0,0);
  quickSearch();syncRide();
 }
 $('byStation').onclick=()=>{
@@ -1433,7 +1495,7 @@ function drawStation(automatic=false){
    section.append(el('div',reason,'empty'));
   }
   for(const [index,t] of show.entries()){
-   const row=renderRow(t,0,false,b);
+   const row=stationRow(t,b);
    if(mode==='approach'&&Number.isInteger(t.delay)&&t.until>now){
     const left=t.depart-service(now).minute;
     const timing=row.querySelector('.timing');
@@ -1804,7 +1866,7 @@ $('travel').onclick=()=>{
  if(shown[0]?.depart<=service(Date.now()).minute+1)return webBoard(0,shown[0]);
  if(shown[0]){trainChoices=shown.slice();draw();$('feedback').textContent=hm(shown[0].depart)+' 発を選択しました。'}
 };
-$('routeAlert').onclick=()=>{if(native)location.href='/android-plan';else $('prefs').click()};
+$('routeAlert').onclick=()=>{if(native)location.href='/android-plan';else openNotifications()};
 $('onTrip').onclick=()=>{
  if(!native&&webTrip)return lookup(webTrip.q);
  if(liveRide?.aboard&&liveRide.legs?.length&&$('ridePanel').hidden){

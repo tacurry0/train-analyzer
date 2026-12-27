@@ -156,3 +156,10 @@ test('朝の監視で運休した便を消さず、乗車候補には含めな�
  assert.equal(r.arrival,530);
  assert.equal(r.option,undefined);
 });
+test('先行便からの試算で到着期限が危うい場合、選んだ便を確認するまで回復を通知しない',()=>{
+ const prediction=decide(p,{series:[3,5,7],known:false,projected:true,arrival:525,deadline:520,lag:5});
+ assert.equal(prediction.kind,'delay');
+ assert.equal(prediction.affected,true);
+ assert.equal(decide(p,{series:[0,0]},prediction),null);
+ assert.equal(decide(p,{series:[0,0],arrival:515,known:true},prediction).kind,'recovery');
+});

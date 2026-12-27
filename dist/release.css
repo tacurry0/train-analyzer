@@ -1,0 +1,252 @@
+#startPanel .panorama{position:relative;height:24.5cqi;background:#142436;isolation:isolate;color:white;overflow:hidden}
+#startPanel .letters{position:absolute;z-index:3;top:4.9cqi;left:var(--in);font:900 6.9cqi/1 Arial,"Helvetica Neue",sans-serif;
+  transform:skewX(-7deg);letter-spacing:-.057em;white-space:nowrap}
+#startPanel .streets{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#startPanel .buildings{position:absolute;inset:0;background:#293e54;clip-path:polygon(0 70%,6% 70%,6% 62%,9% 62%,9% 67%,15% 67%,15% 55%,21% 55%,21% 62%,28% 62%,28% 54%,31% 54%,31% 57%,37% 57%,37% 67%,43% 67%,43% 54%,46% 54%,46% 49%,50% 49%,50% 61%,53% 61%,53% 35%,54% 35%,54% 24%,56% 24%,56% 36%,57% 36%,57% 24%,59% 24%,59% 35%,60% 35%,60% 58%,63% 58%,63% 8%,66% 8%,66% 12%,69% 12%,69% 45%,73% 45%,73% 33%,79% 33%,79% 48%,86% 48%,86% 24%,91% 24%,91% 12%,94% 12%,94% 22%,100% 22%,100% 92%,0 92%)}
+#startPanel .buildings:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 1.05cqi,#14243694 1.06cqi 1.46cqi)}
+#startPanel .offices{position:absolute;left:0;right:0;height:11cqi;bottom:1cqi;background:#344b60;clip-path:polygon(0 25%,4% 25%,4% 46%,11% 46%,11% 69%,17% 69%,17% 50%,20% 50%,20% 58%,27% 58%,27% 29%,33% 29%,33% 41%,40% 41%,40% 28%,41% 28%,41% 22%,45% 22%,45% 33%,49% 33%,49% 63%,57% 63%,57% 40%,59% 40%,59% 20%,70% 20%,70% 60%,100% 60%,100% 100%,0 100%)}
+#startPanel .offices:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 1cqi,#344b60 1cqi 1.8cqi),repeating-linear-gradient(0deg,transparent 0 1.4cqi,#526578 1.4cqi 2cqi)}
+#startPanel .wirepost{position:absolute;left:50%;bottom:1cqi;width:1.4cqi;height:10.75cqi;border:1px solid #81909a;background:repeating-linear-gradient(50deg,transparent 0 2px,#74808a 2px 3px)}
+#startPanel .wirepost:before{content:"";position:absolute;left:-2.4cqi;top:.65cqi;background:#829299;height:1px;width:12cqi;box-shadow:0 .8cqi #829299}
+#startPanel .wirepost:after{content:"";position:absolute;left:0;top:4.6cqi;background:#829299;height:1px;width:6cqi;transform:rotate(-38deg);transform-origin:left}
+#startPanel .wire{position:absolute;width:88cqi;height:10cqi;right:-21cqi;top:1.1cqi;border-bottom:1px solid #718496;border-radius:0 0 50% 45%;transform:rotate(-13deg);clip-path:inset(0 0 0 24%)}
+#startPanel .viaduct{position:absolute;bottom:0;left:0;right:0;height:2cqi;background:#0c1927;border-top:.6cqi solid #8995a1;box-shadow:0 -.55cqi #0b1622}
+#startPanel .viaduct:after{content:"";position:absolute;bottom:100%;width:100%;height:1.2cqi;background:repeating-linear-gradient(90deg,#0b1622 0 2.7cqi,transparent 2.7cqi 3.6cqi)}
+#startPanel .tawagon{position:absolute;bottom:3.2cqi;height:15.8cqi;left:56.7cqi;width:68cqi;transform:skewY(-1deg);transform-origin:left}
+#startPanel .carriage{position:absolute;inset:1.1cqi 0 1.25cqi 11cqi;overflow:hidden;background:#cad3d6;border-top:.48cqi solid #899aa2;box-shadow:inset 0 .4cqi #e0e5e3,inset 0 -1.1cqi #9aaab3}
+#startPanel .carriage:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 3.4cqi,#244052 3.4cqi 3.62cqi,transparent 3.62cqi 5.58cqi,#899aa3 5.58cqi 5.78cqi,transparent 5.78cqi 7.65cqi,#244052 7.65cqi 7.87cqi,transparent 7.87cqi 19.5cqi)}
+#startPanel .sill{position:absolute;top:1.78cqi;left:0;right:0;height:5.15cqi;background:repeating-linear-gradient(90deg,#1d3448 0 2.1cqi,transparent 2.1cqi 3.88cqi,#273e50 3.88cqi 5.18cqi,transparent 5.18cqi 6.03cqi,#273e50 6.03cqi 7.26cqi,transparent 7.26cqi 8.83cqi,#1b3143 8.83cqi 13.4cqi,#748488 13.4cqi 13.75cqi,#1b3143 13.75cqi 18.3cqi,transparent 18.3cqi 19.5cqi)}
+#startPanel .sill:before{content:"";position:absolute;inset:.5cqi 0 1.5cqi;background:repeating-linear-gradient(90deg,transparent 0 9.56cqi,#385467 9.56cqi 12.95cqi,transparent 12.95cqi 14.14cqi,#385467 14.14cqi 17.65cqi,transparent 17.65cqi 19.5cqi)}
+#startPanel .livery{position:absolute;left:0;right:0;bottom:2.25cqi;height:2.35cqi;background:repeating-linear-gradient(90deg,#f8b91c 0 3.4cqi,#b58a17 3.4cqi 3.62cqi,#f8b91c 3.62cqi 5.58cqi,#b58a17 5.58cqi 5.78cqi,#f8b91c 5.78cqi 7.65cqi,#b58a17 7.65cqi 7.87cqi,#f8b91c 7.87cqi 19.5cqi);box-shadow:0 .5cqi #394856}
+#startPanel .wheels{position:absolute;bottom:0;left:13cqi;height:1.5cqi;right:0;background:repeating-linear-gradient(90deg,#09141f 0 9cqi,#35444d 9cqi 12cqi)}
+#startPanel .wheels:before{content:"";position:absolute;left:5cqi;bottom:14cqi;width:12cqi;height:1.5cqi;background:#8c9ca7;border-top:.38cqi solid #cbd0d2;box-shadow:15cqi 0 #788991}
+#startPanel .cab{position:absolute;inset:.78cqi auto .25cqi 0;width:14.5cqi;border-radius:3cqi 2.1cqi 1.2cqi 1.2cqi;background:#d9e0df;box-shadow:inset -.69cqi 0 #879ba8}
+#startPanel .glass{position:absolute;inset:.34cqi .52cqi 4.6cqi .32cqi;border-radius:2.7cqi 2.1cqi 1.25cqi 1.25cqi;background:#08141f;border:.29cqi solid #09121a;overflow:hidden}
+#startPanel .indicator{position:absolute;top:.66cqi;left:28%;width:44%;height:.78cqi;background:repeating-linear-gradient(90deg,#ffb83e 0 .45cqi,#ffb83e00 .45cqi .65cqi);box-shadow:-4.9cqi 0 #455865}
+#startPanel .windscreen{position:absolute;inset:2.15cqi .5cqi 1cqi;background:#294257;border-top:1px solid #3e5361}
+#startPanel .windscreen:before{content:"";position:absolute;left:22%;height:100%;width:24%;transform:skewX(-25deg);background:#385368;box-shadow:1.36cqi 0 #294257,2cqi 0 #40596c}
+#startPanel .windscreen:after{content:"";position:absolute;left:66%;height:100%;width:.36cqi;background:#0c1d28}
+#startPanel .wipers{position:absolute;left:14%;width:24%;height:.34cqi;bottom:1.9cqi;transform:skewY(-18deg);background:#0d1d29;box-shadow:6.9cqi 2.18cqi #0d1d29}
+#startPanel .headlamps{position:absolute;left:0;right:.1cqi;height:2.45cqi;background:#ffcb30;bottom:3.23cqi;border-bottom:.42cqi solid #4b5961;border-radius:.1cqi .1cqi .89cqi .89cqi}
+#startPanel .headlamps:after{content:"";position:absolute;left:1cqi;top:.46cqi;width:2.16cqi;height:.91cqi;background:#fffdde;box-shadow:10.15cqi 0 #fffdde,0 0 0 .24cqi #735f28,10.15cqi 0 0 .24cqi #735f28}
+#startPanel .skirt{position:absolute;left:.8cqi;right:.76cqi;bottom:-.1cqi;height:2.45cqi;background:#7f929c;clip-path:polygon(0 0,100% 0,91% 100%,65% 100%,62% 51%,39% 51%,36% 100%,8% 100%)}
+#legs .linecode{display:inline-flex;align-items:center;justify-content:center;flex:none;letter-spacing:-.04em;color:#151718;background:#fff;border-radius:5px;border:3px solid var(--line);width:26px;height:26px;font:bold 13px/1 Arial,sans-serif}
+#legs .sighead{width:100%;justify-content:flex-start;text-align:left;min-height:44px;display:flex;align-items:center;padding:4px 2.35cqi;gap:6px;font-size:clamp(14px,4.05cqi,17px);font-weight:700;line-height:1.25}
+#legs .sighead .linecode{width:24px;height:24px;border-radius:4px;border-width:3px;font-size:12px;flex:none}
+#legs .sighead .linetitle{flex:0 1 auto;min-width:0}
+#legs .sighead .desc{margin-left:auto;flex:0 1 auto;min-width:0;font-weight:600;font-size:.91em;text-align:right}
+#legs .connector{display:flex;gap:7px;align-items:center;min-height:53px;margin:0 1.2cqi}
+#legs .connector .joint{width:5cqi;min-width:16px;align-self:stretch;display:grid;justify-items:center;align-items:center;position:relative;flex:none}
+#legs .joint::before,#legs .joint::after{content:"";position:absolute;top:0;height:51%;width:5px;background:var(--up)}
+#legs .joint::after{top:auto;bottom:0;background:var(--down)}
+#legs .joint span{position:relative;z-index:1;width:13px;height:13px;border-radius:50%;border:3px solid var(--type);background:var(--paper)}
+#legs .connector .hub{font-weight:720;font-size:clamp(17px,4.84cqi,20px);line-height:1.25;letter-spacing:.01em;margin-right:1.05cqi}
+.itinerary .hubclock{display:inline-flex;align-items:baseline;gap:1.1cqi;white-space:nowrap;flex:none;line-height:1;font-family:"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+.itinerary .hubclock .was{font-size:clamp(14px,4.18cqi,17px);font-weight:450;letter-spacing:.003em;color:var(--quiet)}
+.itinerary .hubclock .flow{color:var(--quiet);font-size:clamp(16px,4.7cqi,20px);font-weight:400;align-self:center;margin:0 .15cqi .29cqi}
+.itinerary .hubclock .eta{font-size:clamp(23px,6.72cqi,28px);font-weight:650;letter-spacing:-.018em;color:var(--type)}
+.itinerary .hubclock.revised .eta{color:light-dark(#975000,#ffda50)}
+.itinerary .hubclock .unit{font:600 clamp(13px,3.84cqi,16px)/1 "Noto Sans JP","Noto Sans CJK JP",sans-serif;color:var(--mate);margin-left:-.3cqi}
+#legs .pointermark{width:3.2cqi;min-width:12px;display:inline-flex;align-items:center;justify-content:center;color:#ffe144;min-height:12px}
+#legs .lcdboard{position:relative;padding:5px 5px 4px;border-radius:10px;background:#252a30;box-shadow:inset 0 0 0 1px #3c424a,inset 0 2px 0 #636871,inset 0 -2px #090a0c,0 1px 2px #00000026;color:#fff;isolation:isolate}
+#legs .lcdglass{background:#030406;border-radius:4px;overflow:hidden}
+#legs .lcdglass button.sighead{background:linear-gradient(#35393f,#23262a);color:#fff;position:relative;gap:6px;min-height:44px;padding-left:2.45cqi;padding-right:1.7cqi;font-weight:700;letter-spacing:-.015em}
+#legs .lcdglass .sighead:after,#legs .lcdrun:after{position:absolute;content:"";bottom:0;left:1%;right:1%;height:1px;background:linear-gradient(90deg,transparent,#8c9194 14%,#d7d9dd 47%,#858a90 86%,transparent)}
+#legs .lcdglass .sighead:after{height:2px;background:linear-gradient(90deg,transparent,#e2e5e9 15%,#fff 48%,#e2e5e9 83%,transparent)}
+#legs .lcdglass .linecode{box-shadow:0 0 3px var(--hue)}
+#legs .lcdglass .desc{font-weight:680;letter-spacing:-.025em;font-size:clamp(13px,3.81cqi,16px)}
+#legs .lcdglass .lcdrun{position:relative;min-height:var(--space);color:#f8fafb;font-size:clamp(16px,4.68cqi,20px);font-weight:720;width:100%;padding:4px 2.5cqi 4px 1cqi;display:grid;align-items:center;justify-content:stretch;grid-template-columns:4.35% 23.1% 27.8% 44.75%;gap:0;letter-spacing:-.015em;line-height:1.16;text-shadow:0 0 1.8px #ffffff4a;text-align:left}
+#legs .lcdglass .lcdrun:last-child:after{display:none}
+#legs .lcdglass .lcdkind{color:var(--kindink);text-shadow:0 0 3px color-mix(in srgb,var(--kindink),transparent 69%);white-space:nowrap}
+#legs .lcdglass .lcdkind.short{letter-spacing:.51em;display:inline-block;justify-self:start;margin-right:-.51em}
+#legs .lcdglass .lcdkind.long{font-size:.89em}
+#legs .lcdglass .lcdrun[aria-pressed=true]{background:linear-gradient(90deg,#272111,#181608 48%,#181508)}
+#legs .lcdglass .spec{display:flex;gap:3px;flex-direction:column;align-items:flex-start;justify-content:center;min-width:0}
+#legs .travelclock{display:inline-flex;justify-content:center;align-items:baseline;position:relative;letter-spacing:-.019em;gap:3px;white-space:nowrap;color:#fff;font-variant-numeric:tabular-nums}
+#legs .travelclock b{font-family:"Helvetica Neue",Arial,Roboto,sans-serif;line-height:1.08;letter-spacing:-.017em;font-weight:500}
+#legs .travelclock small{font:550 clamp(12px,3.54cqi,15px)/1.2 "Noto Sans JP","Noto Sans CJK JP",sans-serif;color:#dde2e8}
+#legs .travelclock.leaving{justify-self:center}
+#legs .travelclock.leaving b{font-size:clamp(25px,7.56cqi,32px)}
+#legs .travelclock.arriving b{font-size:clamp(20px,5.78cqi,24px);letter-spacing:-.005em}
+#legs .travelclock.arriving small{font-size:clamp(11px,3.41cqi,14px)}
+#legs .travelclock.four b{font-size:clamp(21px,6.18cqi,26px)}
+#legs .travelclock.arriving.four b{font-size:clamp(17px,4.97cqi,21px)}
+#legs .travelclock.delayed{color:#ffdb4c;flex-direction:column;align-items:flex-end;gap:0;line-height:1.1}
+#legs .travelclock.delayed .timediff{font-size:12px;align-self:flex-start;margin-bottom:1px}
+#legs .travelclock.delayed small{color:inherit;margin-left:2px}
+#legs .letplace{color:#edf0f4;font-weight:620;font-size:clamp(14px,4.16cqi,17px);white-space:nowrap;letter-spacing:-.015em}
+#legs .alight{display:flex;align-items:center;justify-content:flex-end;gap:2cqi;min-width:0}
+#legs .lcdrun[aria-pressed=true] .letplace{color:#fff}
+/* 行先と降車駅を併記 */
+#legs .dual .lcdglass .lcdrun{min-height:calc((3 * var(--space) - 44px) / 2);grid-template-columns:4.35% 22.85% 26.5% 46.3%;padding-block:6px;align-items:center}
+#legs .dual .lcdglass .lcdrun.retimed{grid-template-columns:4.35% 17.55% 36.9% 41.2%}
+#legs .dual .lcdrun.retimed .leaving.delayed{align-items:baseline;flex-direction:row;gap:.9cqi}
+#legs .dual .lcdrun.retimed .leaving.delayed b{font-size:clamp(22px,6.95cqi,29px)}
+#legs .dual .lcdrun.retimed .leaving.delayed small{font-size:clamp(11px,3.2cqi,14px);margin-left:1px}
+#legs .dual .lcdrun.retimed .leaving.delayed .timediff{align-self:center;margin-bottom:0;font-size:clamp(11px,3.42cqi,14px);color:#c0c6cc;font-weight:400;text-shadow:none}
+#legs .dual .rightpair{display:flex;align-items:flex-end;gap:4px;flex-direction:column;min-width:0}
+#legs .dual .terminal{font-size:clamp(16px,4.82cqi,20px);line-height:1.2;font-weight:700;letter-spacing:.01em;white-space:nowrap;color:#fff}
+#legs .dual .terminal.loop{font-size:clamp(15px,4.44cqi,19px);letter-spacing:-.023em}
+#legs .dual .terminal.long{font-size:clamp(13px,3.85cqi,16px);white-space:normal;text-align:right}
+#legs .dual .terminal small{font-size:.8em;margin-left:2px}
+#legs .dual .alight{gap:1.5cqi;align-items:baseline;line-height:1.15}
+#legs .dual .alight .letplace{font-size:clamp(13px,3.83cqi,16px);color:#d2dae4;letter-spacing:-.02em}
+#legs .dual .alight .travelclock:not(.delayed){color:#e3eaf3}
+#legs .dual .alight .travelclock.adjusted,#legs .dual .alight .travelclock.adjusted small{color:#ffdb4c}
+#legs .dual .alight .travelclock b{font-size:clamp(17px,5cqi,21px);font-weight:600}
+#legs .dual .alight .travelclock small{font-size:clamp(11px,3.18cqi,13px)}
+#legs .dual .alight .travelclock.four b{font-size:clamp(15px,4.54cqi,19px)}
+#legs .lcdglass button.reveal{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;color:#d6dce3;border-top:1px solid #41464c;background:#191d22;font-size:14px;font-weight:500;gap:4px}
+#legs .lcdglass button.reveal :is(svg,i){height:16px;width:16px}
+#legs .dual .lcdrun:has(+.reveal):after{display:none}
+#legs .dual .lcdglass .sighead{background:linear-gradient(#35393f,#23262a);color:white;position:relative;padding:5px 2.35cqi}
+
+/* Keep schedules fixed dark under either app theme. */
+:root{--type:var(--ink);--quiet:var(--muted);--mate:var(--ink);--paper:#17191c;--accent:#ffcc30}
+:root[data-theme=light]{--paper:white}
+body.itinerary,body.searching{background:var(--paper)}
+body header{background:#162739!important;border-bottom:3px solid var(--accent);color:white}
+header .bar :is(#pin,#routeEdit,#stationTitle,#stationStar,.tools button){color:#fff}
+header .bar :is(#pin,#stationStar)[aria-pressed=true]{color:var(--accent)}
+#startPanel{container-type:inline-size;--in:4.5cqi}
+.searching .logo{visibility:hidden}
+.searching .bar{height:42px}
+.searching header{border:0}
+.searching #startPanel .panorama{border-bottom:3px solid var(--accent)}
+body #go,body #stationForm .primary,body #journeyTools #travel{background:#ffcd39;color:#131c27}
+#stationForm .primary{white-space:nowrap;padding-inline:12px}
+#routeOptions{grid-column:1/-1;text-align:left;font-size:14px}
+#routeOptions summary{cursor:pointer;padding:10px 0}
+#routeOptions label{display:flex;align-items:center;gap:6px;margin:5px 0}
+#routeOptions :is(input,select){margin-left:auto;width:80px;background:var(--soft);border-radius:6px;padding:8px}
+.itinerary:not(.wide) .bar{height:48px}
+.itinerary .bar .logo{display:none}
+.itinerary #pin,.itinerary #routeEdit{width:auto;display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px}
+.itinerary #pin svg,.itinerary #routeEdit svg{width:18px;height:18px}
+.itinerary .summary{margin:0 5px}
+.itinerary .summary .heading{min-height:57px;gap:8px;display:flex;justify-content:space-between}
+.itinerary .summary #trip{max-width:100%;font-size:clamp(18px,5.6vw,24px);min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.itinerary #trip:after{display:none}
+.itinerary #trip span{color:var(--muted)}
+.itinerary #arrivalHero{background:none;position:static;border:0;padding:0;flex-shrink:0}
+.itinerary #arrivalHero .eta{font-size:clamp(27px,7.8vw,34px)}
+.itinerary #arrivalHero .hubclock{gap:4px}
+.itinerary .summary .chooser{position:static;min-height:0}
+.itinerary .summary #chooser{display:block}
+.itinerary .rowhead{margin:0 0 7px;min-height:38px}
+.itinerary #legs{container-type:inline-size;display:block;--space:56px}
+#legs .connector{flex-wrap:wrap;row-gap:0}
+#legs .joint{min-height:50px}
+#legs .lcdboard{--hue:var(--line)}
+#legs .lcdglass .pointermark{font-size:12px;line-height:1;justify-content:start}
+#legs .lcdrun .lcdkind{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#legs .dual .lcdrun.retimed .lcdkind.long{font-size:clamp(12px,3.42cqi,16px)}
+#legs .dual .lcdrun .terminal{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:end}
+#legs .dual .lcdrun .alight{text-align:right}
+#legs .dual .lcdrun .letplace{white-space:normal;overflow-wrap:anywhere}
+#legs .dual .travelclock .signal{display:block;width:9px;height:9px;min-width:9px;align-self:center}
+#legs .dual .travelclock .signal.unknown{border:1.5px dashed #abb5c4}
+#legs .lcdrun.retimed .timediff{white-space:nowrap}
+#legs .lcdrun .travelclock b{font-family:Roboto,Arial,sans-serif;font-weight:600;letter-spacing:-.035em}
+#legs .dual .late,#legs .dual .revised{color:#ffdb4c}
+#legs .dual .empty{color:#eef1f6}
+#legs .stationBoard .ride{grid-template-columns:24% 37% 39%;grid-template-rows:auto auto;align-items:center;gap:0;padding:7px 10px}
+#legs .stationBoard .ride .trainKind{grid-area:1/1;color:var(--rail);font-size:clamp(14px,4.35cqi,19px);text-align:left}
+#legs .stationBoard .ride .timing{grid-area:1/2;justify-content:center;font-size:clamp(22px,7.1cqi,30px)}
+#legs .stationBoard .ride .endName{grid-area:1/3}
+#legs .stationBoard .ride .flags{grid-area:2/1/3/-1}
+#legs .stationBoard .boardTitle{background:linear-gradient(#35393f,#23262a);border-bottom:1px solid #d1d4db}
+@media(max-width:620px){
+ .itinerary .bar .tools :is(#bell,#wide,#install){display:none}
+ .itinerary header .tools{margin-left:0}
+ .itinerary .bar .tools #preferences{width:34px}
+ .itinerary .summary .chooser{justify-content:flex-end}
+ .itinerary .summary .chooser:has(.tripSummary:empty):not(:has(button)){display:none}
+}
+@container(max-width:350px){
+ #legs .dual .lcdrun.retimed .leaving.delayed{flex-direction:column;align-items:center;gap:0}
+ #legs .dual .lcdrun .travelclock.leaving b{font-size:22px}
+ #legs .dual .lcdrun .alight{gap:3px}
+ #legs .dual .lcdrun .terminal{font-size:15px}
+ #legs .dual .lcdrun .alight .letplace{font-size:12px}
+ #legs .dual .lcdrun .alight .travelclock b{font-size:15px}
+}
+body{min-height:100vh}
+body #stationHead>.heading[hidden]+#stationForm,body #stationHead #stationForm{grid-template-columns:minmax(0,1fr) auto}
+body #stationForm .primary{width:auto;font-size:14px}
+body.searching #startPanel{max-width:620px;margin:auto}
+body.searching #startPanel .panorama{margin-inline:-12px}
+body.searching:not(:has(.miniTrip:not([hidden]))) .bar{height:43px}
+#legs .dual .lcdrun .lcdkind.short{white-space:nowrap;letter-spacing:.5em}
+#legs .dual .lcdrun .lcdkind.long{font-size:clamp(13px,3.95cqi,17px)}
+#legs .dual .lcdrun .lcdkind.extended{font-size:13px;line-height:1.2}
+#legs .dual .lcdrun .leaving.delayed{display:grid;grid-template-columns:auto auto auto;align-items:baseline;justify-content:center}
+#legs .dual .lcdrun .leaving.delayed .timediff{grid-column:1}
+#legs .dual .lcdrun .leaving.delayed small{margin-left:0}
+.itinerary .summary .chooser:has(.tripSummary:empty)>button{position:static;min-height:38px;margin-left:auto}
+.itinerary #chooser:has(button){margin-bottom:4px}
+.itinerary #journeyTools #travel{background:var(--accent);color:#131c27}
+@container(max-width:350px){
+ #legs .dual .lcdrun.retimed .leaving.delayed{display:grid;grid-template-columns:auto auto;column-gap:2px}
+ #legs .dual .lcdrun.retimed .leaving.delayed .timediff{grid-column:1/-1}
+ #legs .dual .lcdrun.retimed .lcdkind.short{letter-spacing:.26em}
+}
+@media(min-width:621px){
+ body.searching #startPanel .panorama{margin-inline:0}
+}
+body.searching:not(.riding)>nav,.searching header:not(:has(#install:not([hidden]))){display:none}
+.searching #startPanel .panorama{margin-inline:max(-12px,-3vw)}
+.searching #stationHead{margin-top:0;padding:18px 0 12px;border-bottom:1px solid var(--line)}
+.searching #stationHead>.heading[hidden]+#stationForm{margin-top:0}
+.searching #stationHead #stationForm label{margin-bottom:9px}
+.searching #locate{margin:2px 0}
+.searching #locateNow{min-height:40px;background:none;font-size:14px}
+.searching #editor{background:none;border:none;margin:0;padding:16px 0}
+.routeCaption{font-size:20px;margin:0 0 10px}
+.itinerary .routeCaption{display:none}
+.searching .fields{display:grid;grid-template-columns:1fr 56px;gap:8px}
+.searching #origin,.searching #destination{grid-column:1}
+.searching #origin{grid-row:1}
+.searching #destination{grid-row:2}
+.searching #swap{grid-area:1/2/3/3;align-self:center;display:flex;flex-direction:column;align-items:center;width:100%;font-size:13px;gap:3px}
+.searching #swap svg{transform:rotate(90deg)}
+.searching #swap:after{content:'入替'}
+.searching :is(#destination,#origin) label{position:absolute;clip-path:inset(50%)}
+.searching .fields .extras{grid-area:3/1/4/3}
+.searching #routeOptions{grid-area:4/1/5/3}
+.searching .timeFields{grid-area:5/1/6/3;width:calc(100% - 142px);margin:0;flex-wrap:wrap}
+.searching .timeFields select{width:100%}
+.searching #go{grid-area:5/1/6/3;justify-self:end;width:134px;align-self:end;min-height:46px}
+.searching #homeActions{display:flex;justify-content:space-around;border-top:1px solid var(--line)}
+#homeActions button{min-height:54px;font-size:15px}
+#transfers{flex-wrap:wrap;display:flex}
+#transfers label{min-width:49px;flex:1}
+#fromBoard{width:100%;min-height:48px;color:var(--action)}
+.itinerary #routeOptions[open]{padding-bottom:8px}
+#legs .dual .lcdrun.retimed .leaving.four{display:grid;grid-template-columns:auto auto;column-gap:2px}
+#legs .dual .lcdrun.retimed .leaving.four .timediff{grid-column:1/-1}
+@media (min-width:621px){.searching #startPanel .panorama{margin-inline:0}}
+@media(max-width:359px){body.searching #startPanel .panorama{margin-inline:-9px}}
+.itinerary header,.searching #startPanel .panorama{border-bottom-color:#ffcc30!important}
+#legs .dual .lcdrun .lcdkind{line-height:1.28}
+#legs .dual .lcdrun .terminal.long{font-size:clamp(13px,3.8cqi,16px)}
+#legs .dual .lcdrun .travelclock.leaving b{font-size:clamp(22px,calc(7.5cqi * var(--scale)),33px)}
+#legs .dual .lcdrun.retimed .travelclock.leaving b{font-size:clamp(21px,calc(6.65cqi * var(--scale)),28px)}
+#legs .dual .lcdrun .pointermark{color:#ffd945}
+#legs .connector{color:var(--ink)}
+.tabPage>.heading .close{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.tabPage>.heading{background:#162739!important;color:#fff!important;border-bottom:3px solid var(--accent)!important}
+.tabPage>.heading .close{color:white!important}
+body.itinerary.editingRoute .layout{display:none}
+body.itinerary.editingRoute #editor{margin-top:12px}
+#newQuery{display:block;width:100%;color:var(--action);min-height:48px;font-size:15px}
+.wide #newQuery,.tripFocus #newQuery,.riding #newQuery{display:none}
+#journeyTools #routeAlert svg{display:none}
+#journeyTools #routeAlert span{font-size:14px}
+#legs .lcdglass .lcdrun .spec small{font-size:11px;color:#ccd4df;line-height:1.25}
+#legs .dual .lcdrun.retimed .spec .lcdkind.long{font-size:clamp(12px,3.6cqi,15px)}
+#legs .dual .lcdrun.retimed .spec .lcdkind.extended{font-size:12px}
+@media(max-width:359px){
+ #journeyTools #routeAlert span{display:none}
+ #journeyTools #routeAlert svg{display:inline-block}
+}
