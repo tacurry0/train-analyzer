@@ -12,6 +12,12 @@ route = change(route,"else action('Android 版の通知・ウィジェット',()
   "else action('発車通知・ウィジェット',()=>window.trainPreview(b));");
 route = change(route,"list.replaceChildren(...nodes);fitBoard();",
   "if(seen.some(b=>b.data?.legacy))nodes.push(el('p','区間データのため、一部の便は表示されません。','empty'));list.replaceChildren(...nodes);fitBoard();");
+route = change(route,"if(!same){panel.replaceChildren();rideStamp='';return}",
+  "if(!same){panel.replaceChildren();rideStamp='';phonePanel();return}");
+route = change(route,'if(native)return pickRide(i,t,b);','if(!b)return boardPhone(i,t,true);');
+route = change(route,'rank,web:!native','rank,web:!!b');
+route = change(route,"if(native&&t===picked&&picked?.past)panel.append(btn('乗った',()=>pickRide(i,picked)", "if(i>0&&t===picked&&picked?.past)panel.append(btn('乗った',()=>boardPhone(i,picked,true)");
+route = change(route,'\ninit();','\n'+source('ios/journey.js')+'\ninit();');
 const bundle = execFileSync('npx',['--yes','esbuild@0.25.12','--bundle','--target=safari17','--format=iife','--sourcefile=route.js','--log-level=warning'],
     {cwd:'dist',input:route,encoding:'utf8'});
 const css = ['chuo','route'].map(k=>source('dist/'+k+'.css')).join('\n') +

@@ -2,6 +2,10 @@
 
 電車の走行位置・遅れ確認ツール「Train Analyzer」の Cloudflare Workers 版です。
 
+## iPhone 版
+
+iOS 17 以降に対応します。[Windows からのインストール・ウィジェットの設定](ios/README.md) と [署名前の IPA の自動ビルド](https://github.com/tacurry0/train-analyzer/actions/workflows/ios.yml) を参照してください。
+
 ## Train Analyzer 3.0
 
 - 駅発車標は方面別に次の1本を表示します。路線名を押すと最大4本に展開します。「表示を編集」で固定、非表示、並べ替えができます。列車を押すと停車駅や走行位置が開きます。

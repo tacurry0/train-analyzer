@@ -9,7 +9,11 @@
     if (signal?.aborted) throw new DOMException('Cancelled','AbortError');
     const result = await call({path:url.pathname + url.search});
     if (signal?.aborted) throw new DOMException('Cancelled','AbortError');
-    return new Response(result.body, {status:result.status,headers:{'content-type':'application/json'}});
+    let body=result.body;
+    if(result.status===200 && window.recordCalls && ['/api/departures','/api/station'].includes(url.pathname)){
+      body=JSON.stringify(window.recordCalls(url,JSON.parse(body)));
+    }
+    return new Response(body, {status:result.status,headers:{'content-type':'application/json'}});
   };
   window.trainPreview = (b) => {
     const key = b ? b.line.id + '/' + b.line.stops[b.from][0] + '/' + b.dir : '';
