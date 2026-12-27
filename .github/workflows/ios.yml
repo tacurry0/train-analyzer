@@ -1,0 +1,43 @@
+name: iOS - Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check railway logic
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          npm test
+          xcrun swiftc ios/Shared/Rail.swift ios/Tests/main.swift -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Install XcodeGen
+        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      - name: Build and verify unsigned iPhone app and widget
+        run: bash ios/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Train-Analyzer-iOS
+          path: |
+            ios/build/Train-Analyzer-iOS.ipa
+            ios/build/SHA256.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
