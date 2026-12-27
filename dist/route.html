@@ -6,12 +6,10 @@
 <title>Train Analyzer｜発車ご案内</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./train192.png"><link rel="stylesheet" href="./chuo.css"><link rel="stylesheet" href="./route.css">
 </head><body>
-<header><div class="wrap bar"><a class="logo" aria-label="Train Analyzer ホーム" href="./route.html"><img src="train192.png" width="34" height="34" alt=""><span>Train Analyzer</span></a><div class="tabs15 modes" role="group" aria-label="検索方法"><button id="byStation">駅発車標</button><button id="byRoute">経路案内</button></div>
-
-<div class="tools"><button id="install" hidden>アプリとして追加</button><button id="wide" hidden aria-label="全画面表示" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></svg></button></div></div></header>
+<header><div class="wrap bar"><a class="logo" aria-label="Train Analyzer ホーム" href="./route.html"><img src="train192.png" width="34" height="34" alt=""><span>Train Analyzer</span></a><div class="tools"><button id="install" hidden>アプリとして追加</button><button id="wide" hidden aria-label="全画面表示" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></svg></button><button class="bell" id="bell" aria-label="遅延のお知らせ"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 3 .7 5 2 7H3c1.3-2 2-4 2-7zM10 21h4"/></svg></button><button id="preferences" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M10 2h4l.7 2.4 2.3 1.3 2.4-.6 2 3.5-1.7 1.9v3l1.7 1.9-2 3.5-2.4-.6-2.3 1.3L14 22h-4l-.7-2.4L7 18.3l-2.4.6-2-3.5 1.7-1.9v-3L2.6 8.6l2-3.5 2.4.6 2.3-1.3Z"/></svg></button></div></div></header>
 <main class="wrap">
 <section id="stationHead" hidden>
-<div class="heading"><button id="stationTitle"></button><button id="stationStar" aria-label="駅を保存"></button><button id="boardTools">表示を編集</button></div>
+<div class="heading"><button id="stationTitle"></button><button id="stationStar" aria-label="駅を保存"></button><button id="addDest">行き先を追加</button><button id="boardTools">表示を編集</button></div>
 <form id="stationForm" hidden autocomplete="off"><div id="stationInput"></div><button class="primary">表示</button></form>
 </section>
 <section class="hero" id="editor" hidden>
@@ -34,24 +32,24 @@
 <div id="choices" hidden></div>
 </section>
 <section id="ridePanel" hidden aria-label="移動中の案内"></section>
-<button id="timeHint" hidden></button><div id="arrivalHero" hidden></div>
+<button id="timeHint" hidden></button><div id="arrivalHero" hidden></div><section id="decision" hidden aria-label="乗る便の比較"></section>
 <section class="display" hidden aria-labelledby="departures">
 <div class="rowhead">
 <h1 id="departures" class="sr">発車ご案内</h1>
 <div class="modes" role="group" aria-label="発車標の表示"><button id="times">時刻表</button><button id="approach">接近案内</button></div><button id="chronological" hidden>発車順</button><time id="clock"></time><button id="refresh" aria-label="更新" disabled><svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-.9 7M20 4v6h-6"/></svg></button><button id="shrink" aria-label="全画面を解除"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6M9 21v-6H3m18 0h-6v6"/></svg></button></div>
 <button id="quality" hidden></button><button id="insight" hidden></button><div id="legs"></div>
 <div class="sr"><span id="routeinfo"></span><span id="updates" role="status"></span></div></section>
-<div id="journeyTools" hidden><button id="travel">案内開始</button><button id="routeAlert" aria-label="この経路の通知を設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16c-2-2-2-4-2-8a6 6 0 0 0-12 0c0 4 0 6-2 8M10 21a3 3 0 0 0 4 0"/></svg></button></div>
+<div id="journeyTools" hidden><button id="tryLater">5分後なら？</button><button id="travel">案内開始</button><button id="routeAlert" aria-label="この経路の通知を設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16c-2-2-2-4-2-8a6 6 0 0 0-12 0c0 4 0 6-2 8M10 21a3 3 0 0 0 4 0"/></svg></button></div>
 </div></div>
 </main>
 <dialog id="nearby" aria-label="前後の便"><div class="heading"><h2></h2><button class="close" aria-label="閉じる">×</button></div><div class="nbInfo"></div><div class="nbList"></div><div class="nbTools"><button class="nbSort"></button><button class="nbManual">時刻を手入力</button></div></dialog>
 <div id="revert" hidden><span role="status"></span><button>元に戻す</button></div>
 <button id="onTrip" hidden></button><button id="tripUndo" hidden>元に戻す</button><nav aria-label="メインメニュー"><div class="wrap">
-<button id="home" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19 4 22m14-3 2 3M5 9h14M7 14h1m8 0h1M4 6q0-4 8-4t8 4v8q0 4-4 4H8q-4 0-4-4Z"/></svg>発車案内</button>
-<button id="saved"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>お気に入り</button>
-<button class="bell" id="bell" aria-label="遅延のお知らせ"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 3 .7 5 2 7H3c1.3-2 2-4 2-7zM10 21h4"/></svg>通知</button>
-<button id="widgets"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>ウィジェット</button>
-<button id="preferences"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M10 2h4l.7 2.4 2.3 1.3 2.4-.6 2 3.5-1.7 1.9v3l1.7 1.9-2 3.5-2.4-.6-2.3 1.3L14 22h-4l-.7-2.4L7 18.3l-2.4.6-2-3.5 1.7-1.9v-3L2.6 8.6l2-3.5 2.4.6 2.3-1.3Z"/></svg>設定</button></div></nav>
+<button id="byStation" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19 4 22m14-3 2 3M5 9h14M7 14h1m8 0h1M4 6q0-4 8-4t8 4v8q0 4-4 4H8q-4 0-4-4Z"/></svg>発車標</button>
+<button id="byRoute"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 6h8a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h8"/></svg>経路</button>
+<button id="saved"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>いつもの</button></div></nav>
+<button hidden id="home"></button><button hidden id="widgets"></button>
+<dialog id="comparison" aria-labelledby="comparisonTitle"><div class="heading"><h2 id="comparisonTitle">出発を比べる</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="compareBody"></div></dialog>
 <dialog id="stationMenu"><div class="heading"><h2 id="menuTitle">発車標の設定</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="menuBody"></div></dialog>
 <dialog id="trainDetail"><div class="heading"><h2>列車詳細</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="trainBody"></div></dialog>
 <dialog id="widgetHelp"><div class="heading"><h2>ウィジェット</h2><button class="close" aria-label="閉じる">×</button></div>
@@ -91,7 +89,7 @@
 <dialog id="linePage" class="subpage"><div class="heading"><button class="close" aria-label="設定に戻る">‹</button><h2>対応路線</h2></div><div class="body"><p id="coverage"></p><p id="lineInfo">路線を確認中…</p><div id="lineList"></div></div></dialog>
 <dialog id="aboutPage" class="subpage"><div class="heading"><button class="close" aria-label="設定に戻る">‹</button><h2>このアプリについて</h2></div><div class="body"><h3>Train Analyzer</h3><p>時刻は日本時間です。画面の表示中は約1分ごとに更新します。</p><footer>
 <p>非公式の案内です。JR東日本・京王電鉄・京急電鉄・東武鉄道・西武鉄道・東京メトロ・東京都交通局・公共交通オープンデータ協議会の<a href="https://ckan.odpt.org/dataset" target="_blank" rel="noreferrer">ODPTデータ（チャレンジ2026を含む）</a>を加工して表示しています。東京都交通局のデータは<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>です。実際の運行・運休・行先変更は駅の案内もご確認ください。</p></footer></div></dialog>
-<dialog id="favorites"><div class="heading"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>お気に入り</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="bookmarks"></div></dialog>
+<dialog id="favorites"><div class="heading"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>いつもの</h2><button class="close" aria-label="閉じる">×</button></div><div class="body" id="bookmarks"></div></dialog>
 <dialog id="settings"><form id="options">
 <div class="heading"><h2>乗り換え時間</h2><button class="close" type="button" aria-label="閉じる">×</button></div>
 <div class="body"><fieldset><legend>乗り換えに必要な時間</legend><div id="transfers" class="segments"></div></fieldset><div id="webOnly"><fieldset><legend>通知する曜日</legend><div id="days" class="segments"></div></fieldset>
@@ -102,7 +100,7 @@
 <div id="morningFields" hidden>
 <label>見守り開始<input type="time" id="wake"></label>
 <label>いつもの出発<input type="time" id="usualLeave"></label>
-<label>到着希望<input type="time" id="arriveBy"></label>
+<label>到着希望<input type="time" id="arriveBy"></label><label class="check"><input type="checkbox" id="earlyWarn">遅れ始めも通知</label>
 <p>保存時の経路を出発10分後まで確認します。「出発の目安」で駅までの時間を設定し、通知画面で見守りを開始してください。</p>
 </div></fieldset>
 <fieldset><legend>通知する遅れの基準</legend><div id="limits" class="segments"></div></fieldset>

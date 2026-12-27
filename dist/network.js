@@ -80,6 +80,24 @@ export function makeGraph(lines){
    const id=legs.map(l=>[l.line,l.a,l.b].join('/')).join('|');if(seen.has(id))continue;
    seen.add(id);result.push(legs);
   }
+  // Include a possible intermediate transfer even when the through train
+  // wins on stop count. Limit this to named interchange hubs on the same JR network.
+  const through=result.find(x=>x.length===1&&x[0].line.startsWith('JR-East.'));
+  if(!via&&through){
+   const l=through[0],line=byId.get(l.line);
+   if(line.id!=='JR-East.Yamanote'){
+    const sign=Math.sign(l.to-l.from);
+    for(let i=l.from+sign;i!==l.to;i+=sign){
+     const hub=line.keys[i];
+     if(!['池袋','新宿','渋谷','東京','品川','上野','赤羽','大崎'].includes(hub))continue;
+     const other=direct(hub,b).find(t=>t.line!==l.line&&t.line.startsWith('JR-East.'));
+     if(!other)continue;
+     if(!result.some(v=>v.length===2&&v[0].line===l.line&&v[0].b===hub&&v[1].line===other.line))
+      result.splice(1,0,[{...l,to:i,b:hub},other]);
+     break;
+    }
+   }
+  }
   return result.slice(0,8);
  }
  return {stations,byId,suggest,search};

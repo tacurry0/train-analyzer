@@ -60,13 +60,14 @@ internal class MorningReport(val plan:AlertPlan,val data:JSONObject,val kind:Str
         !data.has("arrival")->if(data.has("train"))hm(data.getInt("train"))+"発予定　"+detail else detail
         else->(if(projected)"先行便と同じ遅れなら " else "")+target+" "+
             (if(data.getInt("scheduled")!=data.getInt("arrival"))hm(data.getInt("scheduled"))+" → " else "")+
-            hm(data.getInt("arrival"))+"着見込"
+            hm(data.getInt("arrival"))+(if(data.optBoolean("uncertain"))"頃" else "着見込")
     }
     val better=suggestion?.let{
         val label=if(alternative)plan.morning.alt.joinToString("・"){c->c.line.code} else if(it.optBoolean("early"))"前の便" else "別の便"
         label+"　"+hm(it.getInt("depart"))+"発 → "+hm(it.getInt("end"))+"着見込"
     }
-    val body=listOfNotNull(delayText,if(data.has("arrival"))detail else null,summary,better).joinToString("\n")
+    val body=if(better!=null)listOfNotNull(better,if(data.has("arrival"))"いつも通りなら "+hm(data.getInt("arrival"))+"着見込み" else null).joinToString("\n")
+        else listOfNotNull(summary,if(kind!="normal")delayText else null).joinToString("\n")
     val risk=kind in listOf("deadline","cancel","impact")
-    val quiet=kind in listOf("normal","recovery","missing")||kind=="delay"&&!growing
+    val quiet=kind in listOf("normal","recovery","missing")||kind=="delay"&&(!growing||data.optBoolean("uncertain"))
 }

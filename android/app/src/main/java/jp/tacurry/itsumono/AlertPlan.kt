@@ -77,7 +77,7 @@ data class AlertPlan @JvmOverloads constructor(
     }
 }
 
-data class RouteOption @JvmOverloads constructor(val title:String,val legs:List<Config>,val pins:List<String>,val alternate:List<Config> = emptyList())
+data class RouteOption @JvmOverloads constructor(val title:String,val legs:List<Config>,val pins:List<String>,val alternate:List<Config> = emptyList(),val deadline:Int = -1)
 object RouteChoices {
     var favorites:List<String> = emptyList()
     @Volatile var available:List<RouteOption> = emptyList()
@@ -108,7 +108,7 @@ object RouteChoices {
                     val legs=configs(rows).mapIndexed{i,c->if(i==0)c.copy(walk=r.optInt("walk").coerceIn(0,60)) else c}
                     val alt=configs(r.optJSONArray("alternate")?.objects()?.take(6).orEmpty())
                     RouteOption(r.getString("title").take(60),legs,rows.map{it.optString("pin").take(120)},
-                        alt.filterRoute(legs))
+                        alt.filterRoute(legs),r.optInt("deadline",-1).takeIf{it in 0..1439}?:-1)
                 }.getOrNull()
             }
         }

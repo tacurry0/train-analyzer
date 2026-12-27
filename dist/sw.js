@@ -2,6 +2,7 @@ self.addEventListener('push',event=>{
  event.waitUntil((async()=>{
   let data={};try{data=event.data.json()}catch{}
   const expired=!data.until||Date.now()>=data.until;
+  if(expired)return;
   const late=data.severity==='late';
   await self.registration.showNotification(expired?'Train Analyzer｜情報更新':data.title,{
    body:expired?'最新の運行情報をアプリでご確認ください。':data.body,

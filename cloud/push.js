@@ -102,7 +102,7 @@ function validRecord(r){
   validWatch(r.options)&&(!r.alternate||Array.isArray(r.alternate)&&r.alternate.length<=4)&&
   [...r.legs,...(r.alternate||[])].every(l=>l&&allowedLine(l.line)&&Number.isInteger(l.from)&&Number.isInteger(l.to)&&l.from>=0&&l.to>=0&&l.from<200&&l.to<200&&l.from!==l.to&&typeof l.aName==='string'&&l.aName.length<=30)&&
   typeof r.label==='string'&&r.label.length<=60&&
-  r.options&&[1,3,5,10].includes(r.options.limit)&&[0,3,5,10].includes(r.options.transfer)&&
+  r.options&&[1,3,5,10].includes(r.options.limit)&&[0,3,4,5,10].includes(r.options.transfer)&&
   isTime(r.options.start)&&isTime(r.options.end)&&r.options.start<r.options.end&&
   Array.isArray(r.options.days)&&r.options.days.length>=1&&r.options.days.every(d=>Number.isInteger(d)&&d>=0&&d<7)&&
   typeof r.options.skip==='boolean';
@@ -178,7 +178,7 @@ export function webMorning(record,now){
  const leg=l=>({...l,dir:l.dir===1||l.dir===-1?l.dir:Math.sign(l.to-l.from)});
  return {...leg(record.legs[0]),walk:o.walk,threshold:o.limit,watch:{
    leave:minutes(w.leave),deadline:w.deadline?minutes(w.deadline):-1,count:5,step:3,
-   transfer:o.transfer,sensitivity:1,recovery:true,advance:true,urgent:true,normal:false,
+   transfer:o.transfer,sensitivity:w.earlyWarning===false?2:1,recovery:true,advance:true,urgent:true,normal:false,
    onward:record.legs.slice(1).map(leg),alt:(record.alternate||[]).map(leg)
  }};
 }
@@ -192,9 +192,9 @@ export function morningMessage(record,s,e,now){
   const via=option.alternate?record.alternate?.[1]?.aName:'';
   lines.push((option.alternate?(via?via+'経由':'別経路'):'おすすめ')+'　'+hm(option.depart)+'発 → '+hm(option.end)+'着見込');
  }
- if(s.arrival!=null)lines.push((s.projected?'先行便からの試算':'通常の経路')+'　'+hm(s.arrival)+'着見込');
+ if(s.arrival!=null)lines.push((s.projected?'先行便からの試算':'通常の経路')+'　'+hm(s.arrival)+(s.uncertain?'頃':'着見込'));
  if(s.cancel)lines.push('予定の便が運休');
- else if(e.d)lines.push((s.projected?'先行便からの試算':s.spot||s.loc||'')+'　'+e.d+'分遅れ');
+ else if(e.d&&!option)lines.push((s.projected?'先行便からの試算':s.spot||s.loc||'')+'　'+e.d+'分遅れ');
  return {title:title+'｜'+record.label,body:lines.join('\n')||record.label,id:'morning',
   until:Math.min(now+120000,option?now-now%60000+(option.leave-minutes(jst(now).hm)+1)*60000:Infinity),
   severity:e.kind==='recovery'?'ok':'late',url:'./route.html'};

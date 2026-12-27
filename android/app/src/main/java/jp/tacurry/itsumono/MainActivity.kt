@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/3.1"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/4.0"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -105,7 +105,7 @@ class MainActivity : Activity() {
                         "/android-pick"->if(r.hasGesture())pickFromBoard()
                         "/android-trip-action"->{
                             val command=u.getQueryParameter("action")
-                            if(r.hasGesture()&&RideService.running&&command in setOf("transfer","next","undo","aboard"))
+                            if(r.hasGesture()&&RideService.running&&command in setOf("transfer","next","undo","aboard","branch","stay"))
                                 startService(Intent(this@MainActivity,RideService::class.java).setAction(command))
                         }
                         "/android-backup"->if(r.hasGesture())backup()
@@ -218,7 +218,8 @@ class MainActivity : Activity() {
                     RouteChoices.update(value.getJSONObject("route").toString())
                     require(RouteChoices.hasCurrent)
                     val route=RouteChoices.available.first()
-                    AlertPlan(0,route.title,route.legs,transfer=RouteChoices.minimum,route=true)
+                    AlertPlan(0,route.title,route.legs,transfer=RouteChoices.minimum,route=true,
+                        morning=Morning(alt=route.alternate,deadline=route.deadline))
                 }
                 val pos=value.getInt("leg")
                 val leg=p.legs[pos]
@@ -263,6 +264,9 @@ class MainActivity : Activity() {
     override fun onNewIntent(i:Intent){
         super.onNewIntent(i)
         openRide(i)
+        i.getStringExtra("station")?.takeIf{!i.hasExtra("dest")}?.let{
+            web.evaluateJavascript("window.openBoard?.("+JSONObject.quote(it.take(60))+")",null)
+        }
     }
     private fun openRide(i:Intent){
         val action=i.getStringExtra("ridePanel")?:return
@@ -272,6 +276,10 @@ class MainActivity : Activity() {
     private fun trip(alarmOnly:Boolean=false){
         val data=RideService.snapshot?:return
         val choices=linkedMapOf("前後の便" to "pick")
+        if(data.has("branch")){
+            choices[data.getString("branch")]="branch"
+            choices["このまま乗る"]="stay"
+        }
         if(!data.optBoolean("aboard")){choices["乗車した"]="aboard";if(data.optBoolean("next"))choices["次の便"]="next"}
         else{
             if(data.optBoolean("transfer")||data.optBoolean("confirm"))choices["乗り換えた"]="transfer"

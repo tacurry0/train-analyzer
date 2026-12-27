@@ -75,7 +75,7 @@ export function evaluate(p,parts,alternate,signal,now){
  const lag=known?subject.delay:projected?trend:0;
  const report={...base,known,cancel,projected,lag,train:subject.time,
   loc:subject.until>now&&subject.loc!=='位置未確認'?subject.loc:''};
- if(!cancel)report.leaveBy=subject.time+(known?subject.delay:0)-p.walk;
+ if(!cancel&&subject.time>=ready)report.leaveBy=subject.time-p.walk;
  if(subject.time<cutoff)report.catch=subject.time+subject.delay;
  if(p.to==null)return report;
  const normal=fastest(timetable,now,w.transfer).find(x=>x.t.time===planned.time&&x.t.number===planned.number);
@@ -89,19 +89,22 @@ export function evaluate(p,parts,alternate,signal,now){
  const current=paths.filter(x=>x.t.depart>=cutoff&&x.t.time<planned.time&&x.t.delay>0&&x.end<(match?.end??Infinity))
   .sort((a,b)=>a.end-b.end)[0]||match;
  if(current&&current!==match){report.catch=current.t.depart;report.projected=false}
- const result={...report,evidence:!!(known||cancel||projected||current?.path.some(t=>fresh(t,now)&&t.delay>0))};
- if(current)Object.assign(result,{scheduled:normal?.end??current.end,arrival:current.end,leaveBy:current.t.depart-p.walk});
+ const uncertain=projected||!!current?.path.some(t=>t.approx||t.departureProxy);
+ const fragile=current?.path.slice(1).some((t,i)=>t.time-current.path[i].arrive<w.transfer||t.depart-current.path[i].arrive<w.transfer+2);
+ const result={...report,uncertain,fragile,evidence:!uncertain&&!!(known||cancel||current?.path.some(t=>fresh(t,now)&&t.delay>0))};
+ if(current)Object.assign(result,{scheduled:normal?.end??current.end,arrival:current.end,leaveBy:current.t.time-p.walk});
+ if(result.leaveBy<m)delete result.leaveBy;
  const limit=target??normal?.end;
  if(!result.evidence||limit==null||(!current&&!cancel)||
    current&&current.end<=limit&&current.end-result.scheduled<5)return result;
  const other=alternate.length?fastest(alternate,now,w.transfer):[];
- const viable=[...paths,...other].filter(x=>x.t.depart>=ready&&x.end<(current?.end??Infinity)&&
-    (x.t.depart>=cutoff||w.advance&&(!projected||fresh(x.t,now))));
+ const viable=[...paths,...other].filter(x=>x.t.time>=ready&&!x.path.some(t=>t.departureProxy||t.approx)&&x.end<(current?.end??Infinity)&&
+    (x.t.time>=cutoff||w.advance&&(!projected||fresh(x.t,now))));
  const pick=viable.sort((a,b)=>Number(a.end>limit)-Number(b.end>limit)||
     (a.end>limit?a.end-b.end:0)||Math.max(0,cutoff-a.t.depart)-Math.max(0,cutoff-b.t.depart)||a.end-b.end)[0];
  if(pick){
-  result.option={early:pick.t.depart<cutoff,alternate:other.includes(pick),advanceBy:Math.max(0,cutoff-pick.t.depart),
-    depart:pick.t.depart,leave:pick.t.depart-p.walk,end:pick.end,
+  result.option={early:pick.t.time<cutoff,alternate:other.includes(pick),advanceBy:Math.max(0,cutoff-pick.t.time),
+    depart:pick.t.depart,leave:pick.t.time-p.walk,end:pick.end,
     pins:pick.path.map(t=>[t.time,t.number||'',t.end||'行先不明'].join('/'))};
  }
  return result;
@@ -116,10 +119,12 @@ export function decide(p,s,last={}){
  const risk=w.urgent&&s.evidence&&s.deadline!=null&&s.arrival>s.deadline;
  let kind=risk?'deadline':s.cancel?'cancel':s.option&&(w.advance||!s.option.early)?(s.option.early?'early':'route'):
   impact>=10?'impact':s.lag>=p.threshold||widespread||s.stopped||s.bunched||(s.gap&&w.sensitivity!==2)?'delay':'';
- if(w.sensitivity===2&&kind==='delay'&&p.to!=null)kind='';
+ const advisory=s.uncertain&&!s.projected&&s.known&&s.lag>0&&s.arrival-s.scheduled>=5;
+ if(advisory&&!kind)kind='delay';
+ if(w.sensitivity===2&&kind==='delay'&&p.to!=null&&!advisory)kind='';
  if(!kind){
   if(!series.length&&!s.known)return null;
-  if(last.kind&&last.kind!=='normal'&&last.kind!=='recovery'&&series.length>=2&&
+  if(!s.uncertain&&!s.fragile&&last.kind&&last.kind!=='normal'&&last.kind!=='recovery'&&series.length>=2&&
      series.slice(-2).every(v=>v<p.threshold)&&!s.cancel&&d<p.threshold&&impact<5&&
      (!last.affected||s.known&&!s.projected&&s.arrival!=null)){
     return {kind:'recovery',d,notify:w.recovery};

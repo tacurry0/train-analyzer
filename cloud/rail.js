@@ -147,7 +147,7 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0,history=0){
   const [,outTime,inTime]=run.stops[j];
   const arrival=to==null?null:inTime>=time?inTime:outTime>=time?outTime:null;
   const destinationPlatform=run.stops[j].length>=5?run.stops[j][4]:run.stops[j][3];
-  const scheduled={approx:run.approx,platform:run.stops[i][3],destinationPlatform,number,time,arrival,
+  const scheduled={stopVerified:!run.approx,approx:run.approx,platform:run.stops[i][3],destinationPlatform,number,time,arrival,
    departureProxy:arrival!==null&&inTime<time,from,to,kind:run.kind,end:labels.get(run.end)||connectingDestinations[run.end]||''};
   // Keep past timetable calls separate from all live/alert consumers.
   const delay=Number.isSafeInteger(r?.sec)&&r.sec>=0?Math.floor(r.sec/60):null;
@@ -202,12 +202,12 @@ async function stationRuns(env,line,from,to,day,direction){
    continue;
   }
   if(k>=0&&(k-to)*(to-from)<0)continue;
-  const match=dst.find(y=>x.number&&x.number===y.number&&x.dir===y.dir&&y.time>x.time);
-  if(op==='JR-East'&&!match)continue;
-  if(direction&&!match&&!(k===to&&dir))continue;
-  if(!match&&k<0&&(!dir||x.dir!==dir))continue;
-  const eta=match?.time??x.time+Math.max(2,Math.round(Math.abs(to-from)*(/Express|Rapid/.test(x.kind)?1.55:2.25)));
-  runs.push({...x,approx:!match,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1,x.platform],[b,eta,-1]]});
+  // Direction and a terminus beyond b do not prove this train calls at b.
+  const matches=dst.filter(y=>x.number&&x.number===y.number&&x.dir&&x.dir===y.dir&&y.time>x.time&&
+    (!x.end||!y.end||x.end===y.end));
+  if(matches.length!==1||src.filter(y=>x.number===y.number&&x.dir===y.dir).length!==1)continue;
+  const match=matches[0];
+  runs.push({...x,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1,x.platform],[b,match.time,-1,match.platform]]});
  }
  return runs;
 }
@@ -242,7 +242,7 @@ export async function boardFor(env,id,from,to,direction=0,history=0){
   const ts=Date.now(),board=railBoard(line,network,runs,live.value||[],from,to,ts,direction,history);
   const names=new Map(network.flatMap(l=>l.stops));
   const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
-  return {...board,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
+  return {...board,unverified:stationOnly&&to!=null&&!runs.length,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
 }
 
 

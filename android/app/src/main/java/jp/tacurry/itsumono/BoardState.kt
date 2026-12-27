@@ -13,7 +13,7 @@ internal fun JSONObject.config()=Config(Line(getJSONObject("line")),getInt("from
     optJSONArray("kinds")?.strings()?.toSet()?:emptySet(),optBoolean("noPaid"),optInt("limit",2),optInt("clockMode").coerceIn(0,2))
 
 data class Profile(val main:Config,val label:String="",val opacity:Int=100,val alt:Config?=null,
-                   val days:Set<Int> = (1..5).toSet(),val start:Int=1020,val end:Int=1320) {
+                   val days:Set<Int> = (1..5).toSet(),val start:Int=1020,val end:Int=1320,val follow:Boolean=false) {
     fun alternate(now:Long):Boolean {
         if(alt==null)return false
         val t=Instant.ofEpochMilli(now).atZone(tokyo)
@@ -30,14 +30,14 @@ data class Profile(val main:Config,val label:String="",val opacity:Int=100,val a
     fun duplicate()=copy(label="",
         main=main.copy(ready=0),alt=alt?.copy(ready=0))
     fun encode()=JSONObject().put("main",main.json()).put("label",label).put("opacity",opacity)
-        .put("alt",alt?.json()).put("days",JSONArray(days.toList())).put("start",start).put("end",end).toString()
+        .put("alt",alt?.json()).put("days",JSONArray(days.toList())).put("start",start).put("end",end).put("follow",follow).toString()
     companion object {
         fun decode(s:String?)=s?.let { runCatching {
             val o=JSONObject(it)
             val d=o.getJSONArray("days")
             Profile(o.getJSONObject("main").config(),o.optString("label"),o.optInt("opacity",100),
                 o.optJSONObject("alt")?.config(),(0 until d.length()).map{n->d.getInt(n)}.toSet(),
-                o.getInt("start"),o.getInt("end"))
+                o.getInt("start"),o.getInt("end"),o.optBoolean("follow"))
         }.getOrNull() }
     }
 }

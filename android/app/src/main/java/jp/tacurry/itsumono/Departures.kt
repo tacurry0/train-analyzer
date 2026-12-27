@@ -66,7 +66,8 @@ private fun JSONObject.trackNumber(key:String)=optString(key).takeIf{it.matches(
 fun select(c:Config,raw:List<JSONObject>,now:Long,minimum:Int=c.cutoff(now)):List<Departure> {
     val threshold = minimum
     return raw.mapNotNull { t ->
-        val live = t.optLong("until",0)>now && t.optLong("at",0)>0
+        if(c.to!=null&&(t.optBoolean("approx")||!t.optBoolean("stopVerified",true)))return@mapNotNull null
+        val live = t.optLong("until",0)>now && t.optLong("at",0) in 1L..now+10000L
         val time = t.getInt("time")
         val rawDelay=(t.opt("delay") as? Number)?.toDouble()
         val delayKnown = live && rawDelay!=null && rawDelay>=0 && rawDelay%1==0.0
@@ -92,7 +93,7 @@ object RailApi {
             connection.connectTimeout=2600
             connection.readTimeout=4200
             connection.useCaches=false
-            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/3.1")
+            connection.setRequestProperty("User-Agent","TrainAnalyzer-Android/4.0")
             if(connection.responseCode!=200)throw java.io.IOException("HTTP "+connection.responseCode)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }

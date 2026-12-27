@@ -215,6 +215,11 @@ class WidgetActivity:BoardActivity(){
             edit(main){main=it;regular.text=it.description();name.hint=autoTitle(it);render()}
         }
         body.addView(regular,-1,-2);body.gap(16)
+        val follow=CheckBox(this).apply{
+            text="この駅・方面の移動案内を上段に表示"
+            setTextColor(mainText);isChecked=base?.follow==true
+        }
+        body.addView(follow,-1,-2);body.gap()
         val op=base?.opacity?:100
         val display=label("背景の濃さ  "+op+"%",14,mainText,true)
         body.addView(display)
@@ -260,7 +265,7 @@ class WidgetActivity:BoardActivity(){
         body.addView(button(if(id>0)"保存" else "ホーム画面に追加",true){
             val s=main?:return@button toast("駅と路線を選択してください")
             if(timeMode.isChecked&&(alt==null||days.isEmpty()||start==end))return@button toast("曜日・時間・切替先を確認してください")
-            val p=Profile(s,name.text.toString().trim().take(32),slider.progress,if(timeMode.isChecked)alt else null,days,start,end)
+            val p=Profile(s,name.text.toString().trim().take(32),slider.progress,if(timeMode.isChecked)alt else null,days,start,end,follow.isChecked)
             if(id<=0)pin(p) else {
                 Boards.save(this,id,p)
                 TrainWidgetProvider.refresh(this,id)

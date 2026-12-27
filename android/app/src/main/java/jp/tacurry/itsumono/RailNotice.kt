@@ -150,7 +150,7 @@ object RailNotice {
         if(preview)b.setSubText("見守り・表示例")
         else{
             b.setContentIntent(NoticeLayout.page(c,p,p.route))
-            if(r.suggestion!=null)b.action("おすすめを追跡",RideService.suggested(c,r,now+ttl))
+            if(r.suggestion!=null)b.action(hm(r.suggestion.getInt("depart"))+"発に変更",RideService.suggested(c,r,now+ttl))
             else b.action("追跡開始",RideService.pending(c,p.id,"start"))
             b.action("今日は終了",AlertTimer.pending(c,p.id,"pause"))
         }

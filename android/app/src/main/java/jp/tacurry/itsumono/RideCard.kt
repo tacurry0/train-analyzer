@@ -37,7 +37,8 @@ class RideCard internal constructor(
         offline||link.unavailable->"再確認中"
         confirm!=null->"乗換確認"
         gap==null->"接続未確認"
-        gap<minimum->"接続困難"
+        gap<minimum->if(train.estimated)"乗換に注意" else "接続困難"
+        gap<=minimum+1||change!=null&&change.time-(train.arrival?:0)<minimum->"余裕わずか"
         else->"乗換 "+gap+"分"
     }
     val showFinal=next!=null&&arrival!=null

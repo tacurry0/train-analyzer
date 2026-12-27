@@ -75,8 +75,9 @@ abstract class BoardActivity:Activity(){
         val top=row()
         top.setPadding(dp(12),dp(10),dp(16),dp(10))
         toolbar=top
-        if(tab==null)action("‹","戻る"){back()} else top.gap(6)
+        action("‹","戻る"){if(tab==null)back() else finish()}
         top.fill(label(title,21,mainText,true))
+        if(tab!=null)action("⚙","設定"){selectTab("preferences")}
         root.addView(top)
         val body=stack().apply{setPadding(dp(16),dp(10),dp(16),dp(24))}
         root.addView(ScrollView(this).apply{addView(body)},LinearLayout.LayoutParams(-1,0,1f))
@@ -96,12 +97,12 @@ abstract class BoardActivity:Activity(){
                 override fun run(){if(root.isAttachedToWindow){render();root.postDelayed(this,1500)}}
             })
             val bar=row().apply{setBackgroundColor(surface)}
-            val titles=listOf("発車案内","お気に入り","通知","ウィジェット","設定")
-            listOf("home","saved","bell","widgets","preferences").forEachIndexed{i,id->
+            val titles=listOf("発車標","経路","いつもの")
+            listOf("byStation","byRoute","saved").forEachIndexed{i,id->
                 val button=label(titles[i],11,if(tab==id)accent else muted,true).apply{
                     gravity=Gravity.CENTER;minHeight=dp(60);maxLines=1
                     setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-                    val icon=resources.getIdentifier("tab_"+id,"drawable",packageName)
+                    val icon=listOf(R.drawable.tab_home,R.drawable.tab_route,R.drawable.tab_saved)[i]
                     if(icon!=0){
                         val image=getDrawable(icon)?.mutate()
                         image?.setTint(currentTextColor)

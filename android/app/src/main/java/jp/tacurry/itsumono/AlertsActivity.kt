@@ -113,7 +113,7 @@ class AlertsActivity:BoardActivity(){
         val c=w.active(System.currentTimeMillis()).copy(ready=0)
         return AlertPlan(0,w.label.ifBlank{c.station+"駅"},listOf(c),widget=id)
     }
-    private fun routePlan(option:RouteOption)=AlertPlan(0,option.title,option.legs,transfer=RouteChoices.minimum,route=true,morning=Morning(alt=option.alternate))
+    private fun routePlan(option:RouteOption)=AlertPlan(0,option.title,option.legs,transfer=RouteChoices.minimum,route=true,morning=Morning(alt=option.alternate,deadline=option.deadline))
     private fun track(p:AlertPlan,pins:List<String> = emptyList())=ask {
         if(!RailNotice.allowed(this,RailNotice.LIVE)){settings(RailNotice.LIVE);return@ask}
         runCatching{RideService.start(this,p,pins)}.onSuccess{
@@ -141,7 +141,7 @@ class AlertsActivity:BoardActivity(){
         choice(AlertKind.BOARD,"発車案内を受け取る","指定した時刻に、次の電車を表示")
     }
     private fun create(p:AlertPlan){
-        editor(if(requestedKind==AlertKind.MORNING)p.copy(type=requestedKind,time=390,duration=80) else p.copy(type=requestedKind))
+        editor(if(requestedKind==AlertKind.MORNING)p.copy(type=requestedKind,time=(p.morning.leave+1380)%1440,duration=70,morning=p.morning.copy(sensitivity=if(p.route)2 else 1)) else p.copy(type=requestedKind))
     }
     private fun main(){
         current="main"
@@ -370,7 +370,7 @@ class AlertsActivity:BoardActivity(){
         want.setOnClickListener{toggleDeadline()};toggleDeadline()
         if(w.alt.isNotEmpty())watch.addView(label("比較する別経路　"+w.alt.joinToString(" → "){it.line.name},13))
         watch.gap()
-        val sense=watch.select("通知の感度",listOf("少しの遅れでも","標準","影響が大きいときだけ"),w.sensitivity)
+        val sense=watch.select("通知の感度",listOf("少しの遅れでも","標準","到着や行動が変わるとき"),w.sensitivity)
         val more=stack()
         val initial=more.check("遅れが発生したとき",w.initial)
         val growth=more.check("遅れが拡大したとき",w.growth)
@@ -422,7 +422,7 @@ class AlertsActivity:BoardActivity(){
         val durations=listOf(15,30,60,90,120)
         val duration=regular.select("遅れを確認する時間",durations.map{it.toString()+"分間"},durations.indexOf(p.duration))
         val delay=regular.select("遅れのお知らせ",thresholds.map{it.toString()+"分以上"},thresholds.indexOf(p.threshold))
-        val buffers=(listOf(0,3,5,10)+p.transfer).distinct().sorted()
+        val buffers=(listOf(0,3,4,5,10)+p.transfer).distinct().sorted()
         val transfer=if(p.legs.size>1)condition.select("最低乗り換え時間",buffers.map{it.toString()+"分"},buffers.indexOf(p.transfer)) else null
         val modes=listOf(0,1,2,5)
         val onboard=stack().apply{visibility=View.GONE}

@@ -140,4 +140,44 @@ class RideLinkTest{
         assertEquals(rideDay(now),rideDay(justBefore))
         assertNotEquals(rideDay(now),rideDay(justBefore+MINUTE))
     }
+    @Test fun changeBeforeForkOnly(){
+        val main=Config(line,0,1,to=3)
+        val plan=AlertPlan(1,"test",listOf(main),morning=Morning(alt=listOf(a,b)))
+        val here=train(641,669,5).copy(loc="板橋 → 池袋")
+        val via=train(641,646,5).copy(loc=here.loc)
+        fun check(t:Departure,v:Departure,n:Departure)=branchAt(plan,t,listOf(
+            BoardFeed(emptyList(),listOf(v)),BoardFeed(listOf(n))),now,4)
+        val outgoing=train(658,668)
+        assertEquals("池袋",check(here,via,outgoing)?.via)
+        assertNull(check(here,via,outgoing.copy(estimated=true)))
+        assertNull(check(here,via,train(658,673)))
+        assertNull(check(here.copy(loc="池袋 → 新宿"),via,outgoing))
+        assertNull(check(here,via.copy(number="other"),outgoing))
+        assertNull(check(here.copy(validUntil=now),via,outgoing))
+    }
+    @Test fun catchTheEarlierTrain(){
+        val start=Instant.parse("2026-12-25T07:30:00+09:00").toEpochMilli()
+        val plan=AlertPlan(3,"通勤",listOf(a.copy(walk=10),b),transfer=4,route=true,morning=Morning(460,490))
+        fun test(lag:Int,late:Int=0,estimate:Boolean=false):JSONObject{
+            val data=listOf(BoardFeed(listOf(train(465,472),train(470,476,lag).copy(estimated=estimate),train(476,483))),
+                BoardFeed(listOf(train(475,479),train(482,486,late),train(490,494))))
+            return MorningCheck.assess(plan,data,start,JSONObject())
+        }
+        assertEquals(486,test(0).getInt("arrival"))
+        val advice=test(3)
+        assertEquals(494,advice.getInt("arrival"))
+        assertEquals(455,advice.getJSONObject("option").getInt("leave"))
+        assertEquals(486,advice.getJSONObject("option").getInt("end"))
+        assertTrue(test(3,2).getBoolean("fragile"))
+        assertFalse(test(3,0,true).has("option"))
+    }
+    @Test fun stopVerificationAndWidgetMigration(){
+        val bad=JSONObject().put("time",660).put("arrival",673).put("approx",true)
+        assertTrue(select(a,listOf(bad),now).isEmpty())
+        assertEquals(1,select(a.copy(to=null),listOf(bad),now).size)
+        val old=JSONObject(Profile(a).encode())
+        old.remove("follow")
+        assertFalse(Profile.decode(old.toString())!!.follow)
+        assertTrue(Profile.decode(Profile(a,follow=true).encode())!!.follow)
+    }
 }

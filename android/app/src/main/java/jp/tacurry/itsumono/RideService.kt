@@ -45,6 +45,7 @@ class RideService:Service(){
     private var selected:Departure?=null
     private var link=RideLink()
     private val connecting get()=link.target
+    private var branch:Branch?=null
     private var baseline:Int?=null
     private var lastFeeds=listOf<BoardFeed>()
     private val records=mutableMapOf<Int,Departure>()
@@ -59,6 +60,8 @@ class RideService:Service(){
         if(undo.size>60)undo.removeAt(0)
     }
     private fun applyFrame(f:JSONObject,now:Long){
+        branch=null
+        AlertPlan.decode(f.optString("restoreRoute"))?.let{plan=it}
         index=f.getInt("index")
         aboard=f.getBoolean("aboard")
         aboardAt=f.optLong("at",now)
@@ -105,7 +108,7 @@ class RideService:Service(){
         RailNotice.manager(this).cancel(43)
         show(now)
     }
-    private fun resetLink(){link=RideLink();lastFeeds=emptyList()}
+    private fun resetLink(){branch=null;link=RideLink();lastFeeds=emptyList()}
     private fun minimum(c:Config)=AlertStore.prefs(this).getInt("transfer:"+c.station,plan?.transfer?:3)
     private fun estimate(p:AlertPlan,t:Departure,now:Long){
         val value=tripImpact(p.copy(legs=p.legs.drop(index)),lastFeeds,t,now,connecting,::minimum)
@@ -186,6 +189,28 @@ class RideService:Service(){
         if(p==null){end();return START_NOT_STICKY}
         when(intent.action){
             "end"->{end();return START_NOT_STICKY}
+            "branch","stay"->{
+                val offer=branch
+                if(offer!=null&&offer.until>now&&aboard&&index==0&&p.morning.alt.size==2&&
+                    selected?.key==offer.incoming.key&&offer.incoming.arrival!!>minute(now)){
+                    state.put("skipBranch",true)
+                    RailNotice.manager(this).cancel(44)
+                    if(intent.action=="branch"){
+                        checkpoint()
+                        undo.last().put("restoreRoute",p.encode())
+                        plan=p.copy(legs=p.morning.alt,morning=p.morning.copy(alt=emptyList()))
+                        selected=offer.incoming
+                        pins=listOf(offer.incoming.key,offer.next.key)
+                        baseline=impact?.scheduled
+                        impact=null
+                        resetLink()
+                        link=RideLink(listOf(offer.next))
+                    }
+                }
+                branch=null
+                show(now)
+                request()
+            }
             "choose"->{choose(intent,now);request()}
             "buffer"->{
                 val station=p.legs.getOrNull(index+1)?.station?:return START_NOT_STICKY
@@ -263,13 +288,30 @@ class RideService:Service(){
         val walk=if(pos==0&&!aboard)((ready/MINUTE-now/MINUTE).toInt().coerceIn(0,60)) else 0
         val query=p.copy(type=AlertKind.BOARD,legs=listOf(c.copy(walk=walk,ready=0))+p.legs.drop(pos+1))
         val live=aboard
+        val lookAhead=live&&pos==0&&p.legs.size==1&&p.morning.alt.size==2&&
+            !state.optBoolean("skipBranch")&&p.morning.alt[0].line.id==c.line.id&&
+            selected?.let{it.delayKnown&&it.validLocation()&&(stopsLeft(p.morning.alt[0],it.loc)?:0)>0}==true
+        val fetchPlan=if(lookAhead)query.copy(legs=query.legs+p.morning.alt) else query
         io.execute{
             if(token!=generation)return@execute
-            val boards=runCatching{AlertData.fetch(query,live,this)}.getOrNull()
+            val boards=runCatching{AlertData.fetch(fetchPlan,live,this)}.getOrNull()
             ui.post{
                 if(generation!=token||plan==null)return@post
                 if(boards==null)update(c.boardTitle(),"情報を取得できません。再確認中…")
-                else process(p,boards,System.currentTimeMillis())
+                else {
+                    val at=System.currentTimeMillis()
+                    val main=boards.take(query.legs.size)
+                    val actual=selected?.let{main.first().match(it,true,at)}
+                    branch=if(lookAhead&&actual!=null&&!main.first().failed)
+                        branchAt(p,actual,boards.drop(1),at,minimum(p.morning.alt.last())) else null
+                    process(p,main,at)
+                    val offer=branch
+                    if(offer!=null&&!state.optBoolean("branchNotified")){
+                        state.put("branchNotified",true)
+                        RailNotice.event(this,44,NoticeEvent(offer.label,p.morning.alt.last().line.name+
+                            " "+hm(offer.next.depart)+"発　案内で切替"),RailNotice.DELAY,offer.until-at)
+                    }
+                }
                 if(plan!=null)ui.postDelayed(refresh,30000)
             }
         }
@@ -384,9 +426,17 @@ class RideService:Service(){
             .put("index",index).put("confirm",c?.confirm!=null).put("next",if(aboard)c?.following!=null else options.lastOrNull()?.key!=selected?.key)
             .put("alarm",p?.alight?:0).put("target",p?.legs?.getOrNull(index)?.to!=null)
         if(c!=null&&p!=null){
+            val guide=when{
+                !aboard->hm(c.train.depart)+" 発"
+                c.confirm!=null->c.station+" 乗換確認"
+                c.change!=null->c.station+" "+hm(c.change.depart)+"発"
+                c.train.arrival!=null->c.station+" "+hm(c.train.arrival)+"着"
+                else->""
+            }
+            info.put("guide",if(c.offline)"" else guide).put("freshThrough",System.currentTimeMillis()+75000L)
             info.put("legs",org.json.JSONArray().apply{
                 p.legs.forEach{leg->put(JSONObject().put("id",leg.line.id).put("from",leg.from).put("to",leg.to)
-                    .put("text",leg.legTitle()))}
+                    .put("dir",leg.dir).put("text",leg.legTitle()))}
             }).put("location",c.location).put("via",c.viaText).put("viaName",c.station)
                 .put("viaOld",c.train.arrival?.minus(c.train.delayMinutes)).put("viaTime",c.train.arrival)
                 .put("eta",c.eta).put("originalEta",c.originalEta).put("destination",c.etaLabel)
@@ -403,15 +453,25 @@ class RideService:Service(){
         if(p!=null)info.optJSONArray("legs")?.objects()?.forEachIndexed{i,leg->
             records[i]?.let{leg.put("taken",it.timeText()+"　"+it.destination())}
         }
+        branch?.takeIf{it.until>System.currentTimeMillis()}?.let{
+            info.put("branch",it.label).put("branchUntil",it.until)
+        }
+        val changed=snapshot?.optString("guide")!=info.optString("guide")
         snapshot=info
+        if(changed)refreshLinked()
         val n=RailNotice.live(this,title,body,aboard,c?.change!=null||c?.confirm!=null,
             if(c?.switching==true)c.change?.let{hm(it.depart)}.orEmpty() else chip,progress,card)
         RailNotice.manager(this).notify(RailNotice.LIVE_ID,n)
     }
+    private fun refreshLinked(){
+        Boards.ids(this).filter{Boards.profile(this,it)?.follow==true}.forEach{TrainWidgetProvider.refresh(this,it)}
+    }
     private fun end(){
+        branch=null
+        RailNotice.manager(this).cancel(44)
         generation++;ui.removeCallbacksAndMessages(null)
         RideJournal.finish(this)
-        plan=null;running=false;snapshot=null;activePlan=null
+        plan=null;running=false;snapshot=null;activePlan=null;refreshLinked()
         RailNotice.manager(this).cancel(43)
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
     }

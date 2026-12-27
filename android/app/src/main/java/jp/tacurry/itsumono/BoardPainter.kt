@@ -279,6 +279,13 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         text(c.station+"駅　"+c.line.name,40f,0f,214f,head,15f,white,true,-1)
         text(if(r.projected)"先行便から試算" else r.trend,258f,0f,90f,head,12f,tone,true,1)
         text(r.heading,12f,35f,336f,34f,21f,tone,true,-1)
+        if(r.better!=null){
+            text(r.better,12f,73f,336f,39f,21f,white,true,-1)
+            box(0f,119f,w,h-119f,0xff15212d.toInt())
+            val label=if(r.data.has("arrival"))"いつも通りなら　"+r.target+" "+hm(r.data.getInt("arrival"))+" 着見込み" else r.summary
+            text(label,12f,120f,336f,45f,16f,gray,true,-1)
+            return
+        }
         text(r.delayText,12f,69f,209f,22f,15f,white,true,-1)
         text(r.detail,12f,91f,209f,20f,13f,gray,true,-1)
         val v=r.values
@@ -291,12 +298,13 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             }
             text("直近 "+v.size+" 本の遅れ",237f,98f,105f,16f,11f,gray,false)
         }
-        if(r.data.has("arrival")||r.better!=null){
+        if(r.data.has("arrival")){
             box(0f,116f,w,h-116f,0xff15212d.toInt())
             text(r.summary,12f,117f,336f,28f,15f,white,true,-1)
-            r.better?.let{text(it,12f,144f,336f,27f,17f,statusInk,true,-1)}
+
         }
     }
+    var guideLine:String?=null
     fun draw(){
         val u=unit
         val c=config
@@ -322,7 +330,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         }
         val badge=min(head*.66f,26*u)
         val station=c.station+"駅"
-        val direction=c.line.direction(c.from,c.dir)
+        val direction=guideLine?:c.line.direction(c.from,c.dir)
         val button=if(notice)7*u else min(22f,w*.06f)
         val avail=w-2*button-pad-badge-35*u
         val fs=min(16.5f*u,min(head*.5f,avail/(station.length+.88f*c.line.name.length+.85f*direction.length)))

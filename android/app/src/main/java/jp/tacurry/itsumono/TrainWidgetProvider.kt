@@ -143,7 +143,7 @@ class TrainWidgetProvider : AppWidgetProvider() {
         if(s==null)return
         val gap=data.trains.firstOrNull()?.let{it.depart-minute(now)}?:15
         val minutes=when{
-            busy||s.clockMode!=0||data.failed||Boards.active(c,id,now)||s.ready>now->1
+            busy||profile?.follow==true&&RideService.running||s.clockMode!=0||data.failed||Boards.active(c,id,now)||s.ready>now->1
             gap>5&&s.mode==2->min(gap-5,5)
             else->min(5,gap+1)
         }.coerceAtLeast(1)
@@ -161,16 +161,22 @@ class TrainWidgetProvider : AppWidgetProvider() {
         val pixels=min(1200000f,dm.widthPixels.toFloat()*dm.heightPixels*.85f)/copies
         val scale=min(dm.density*1.1f,sqrt(pixels/(w*h)))
         val image=Bitmap.createBitmap((w*scale).roundToInt(),(h*scale).roundToInt(),Bitmap.Config.ARGB_8888)
-        BoardPainter(image,s,data,w,h,near,opacity,busy).draw()
+        val guide=if(s!=null&&Boards.profile(c,id)?.follow==true)RideService.snapshot?.let{snap->
+            val first=snap.optJSONArray("legs")?.optJSONObject(0)
+            if(first?.optString("id")!=s.line.id||first.optInt("from")!=s.from||first.optInt("dir")!=s.dir||
+                s.to!=null&&first.optInt("to")!=s.to||snap.optLong("freshThrough")<System.currentTimeMillis())null
+            else snap.optString("guide").ifEmpty{null}
+        } else null
+        BoardPainter(image,s,data,w,h,near,opacity,busy).apply{guideLine=guide}.draw()
         val intent=if(s==null)Intent(c,WidgetActivity::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id) else Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id) else Intent(c,MainActivity::class.java).putExtra("station",s.station).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open=PendingIntent.getActivity(c,id,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return RemoteViews(c.packageName,R.layout.widget_train).apply{
             setViewVisibility(R.id.loading,View.GONE)
             setViewVisibility(R.id.busy,if(busy)View.VISIBLE else View.GONE)
             setImageViewBitmap(R.id.board,image)
             setContentDescription(R.id.board,if(s==null)"駅と路線を設定" else
-                s.station+s.line.name+s.line.direction(s.from,s.dir)+data.error+data.trains.take(if(near)1 else s.limit).joinToString {
+                s.station+s.line.name+(guide?:s.line.direction(s.from,s.dir))+data.error+data.trains.take(if(near)1 else s.limit).joinToString {
                     it.kind+hm(it.depart)+"発 "+it.end+" "+it.loc+when{it.cancelled->"運休";it.subMinute->"1分未満の遅れ";it.onTime->"定刻";it.delayed->"遅れ";else->"遅れ未確認"}
                 }+(if(near)"、時刻表に切り替え" else "、接近案内に切り替え"))
             setOnClickPendingIntent(R.id.board,if(s==null)open else action(c,id,TOGGLE))

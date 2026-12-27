@@ -4,7 +4,7 @@ function identify(t,day){
  return [day.ymd,t.number,t.time,t.arrival,t.end].join('/');
 }
 function estimate(source,day,now){
- const t=source.at&&source.until>now?source:{...source,delay:null,at:null,seconds:null,loc:'位置未確認'};
+ const t=source.at&&source.at<=now+10000&&source.until>now?source:{...source,delay:null,at:null,seconds:null,loc:'位置未確認'};
  const offset=Number.isSafeInteger(t.delay)&&t.delay>=0?t.delay:
   source.past&&Number.isSafeInteger(source.pastDelay)?Math.max(0,source.pastDelay):0;
  const depart=t.time+offset;
@@ -38,7 +38,8 @@ export function connections(parts,choices=[],now=Date.now(),buffer=0){
    let revoked=current.some(t=>cancelled(t)&&identify(t,day)===key);
    for(const t of current)if(t.until>now)nextExpiry=Math.min(nextExpiry,t.until);
    for(const source of part.rows){
-    if(source.at&&source.until>now)nextExpiry=Math.min(nextExpiry,source.until);
+    if(source.stopVerified===false||source.approx&&source.arrival!=null)continue;
+    if(source.at&&source.at<=now+10000&&source.until>now)nextExpiry=Math.min(nextExpiry,source.until);
     if(cancelled(source)){
      if(identify(source,day)===key)revoked=true;
      continue;

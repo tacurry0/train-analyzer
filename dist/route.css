@@ -485,3 +485,48 @@ body:has(#tripUndo:not([hidden])) #onTrip:after,.wide #tripUndo,.tripFocus #onTr
 .sampleLine{display:grid;grid-template-columns:auto 1fr auto;align-items:center;border-bottom:1px solid #8885;padding:12px 0;gap:3px 10px;font-variant-numeric:tabular-nums;font-size:15px}
 .sampleLine span,.sampleLine small{font-size:13px;color:var(--muted)}
 .sampleLine small{grid-column:2/-1;text-align:right}
+
+/* 4.0 — Keep the board stable while exploring a departure. */
+nav .wrap{grid-template-columns:repeat(3,1fr)}
+nav button{font-size:13px;min-height:60px}
+header .logo{width:auto;min-width:0;font-size:17px}
+header .logo span{display:block;overflow:hidden;text-overflow:ellipsis}
+header .tools button{min-height:46px}
+header #install{max-width:88px}
+#addDest,#boardTools{color:var(--action);font-size:13px;min-height:46px}
+#stationHead .heading{flex-wrap:wrap;column-gap:10px}
+#stationTitle{min-width:0;overflow-wrap:anywhere}
+#decision{margin:4px 0 8px}
+.wide #decision,.tripFocus #decision{display:none}
+#decision button{display:flex;align-items:center;justify-content:space-between;color:var(--action);width:100%;padding:10px 12px;min-height:48px;text-align:left;background:var(--soft);border-radius:11px;font-size:15px;gap:10px}
+#decision button::after{content:'›';font-size:20px}
+#decision button+button{margin-top:5px}
+#journeyTools button{padding:9px 10px}
+#journeyTools #tryLater{background:var(--soft);color:var(--ink);font-size:14px}
+#comparison{max-height:92dvh;width:min(100%,510px)}
+#compareBody{display:grid;gap:14px}
+#compareBody p{font-size:14px;color:var(--muted)}
+#compareBody h3{font-size:19px;margin:0}
+#compareBody .pickList{background:#0b0f14;border-radius:14px;overflow:hidden;color:#fff}
+.pickList .pickRow{display:grid;grid-template-columns:1fr 1fr 1.12fr;align-items:center;gap:4px;width:100%;padding:12px 15px;border-bottom:1px solid #344151;text-align:left;min-height:59px;font-size:1.05rem}
+.pickRow span:last-child{text-align:right}
+.pickList .pickRow[aria-pressed=true]{background:#162a44;box-shadow:inset 4px 0 #94c3ff}
+.pickList .pickRow b{font-size:1.46rem}
+.pickList .pickRow small{display:block;color:#c4d2e1;font-size:.8rem}
+.pickList .pickRow .newTime{color:#ffdb6e}
+.pickList .pickRow.caption{min-height:0;background:#242d38;font-size:.8rem;color:#dce4ef;font-weight:500}
+#compareBody .moreTime{display:grid;grid-template-columns:repeat(auto-fit,minmax(7em,1fr));gap:8px;align-items:center}
+#compareBody .moreTime label{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#compareBody .moreTime button{white-space:normal}
+#compareBody>*{min-width:0}
+#compareBody .moreTime button,#compareBody label{flex:1;min-height:46px;white-space:nowrap;background:var(--soft);font-size:14px;border-radius:9px;padding:10px;color:var(--ink)}
+#compareBody input{width:auto;max-width:100%;font-size:16px;padding:3px}
+#compareBody .decisionDetail{display:grid;gap:8px}
+#compareBody .decisionDetail div{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;font-weight:600}
+#compareBody .primary{min-height:50px;width:100%;font-size:16px}
+#comparison .heading{display:flex;justify-content:space-between}
+#comparison .heading h2{font-size:18px}
+#ridePanel .branch{padding:14px 0;display:grid;gap:10px}
+.branch button{min-height:46px;color:var(--action)}
+#decision .partialRoute{font-size:14px}
+@media(max-width:370px){#journeyTools button{padding:7px;font-size:14px}header .tools button{width:36px}header .logo{font-size:15px}.pickList .pickRow{padding-inline:10px}}

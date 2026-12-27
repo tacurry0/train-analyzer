@@ -126,7 +126,7 @@ internal object MorningCheck {
         val lag=if(forecast)typical else target.delayMinutes
         s.put("train",target.time).put("known",target.delayKnown).put("cancel",target.cancelled)
             .put("lag",lag).put("projected",forecast).put("loc",if(target.validLocation())target.loc else "")
-        if(!target.cancelled)s.put("leaveBy",target.depart-p.first.walk)
+        if(!target.cancelled&&target.time>=ready)s.put("leaveBy",target.time-p.first.walk)
         if(p.first.to==null)return s
         val main=data.take(p.legs.size)
         val base=paths(main,p.transfer,now,true).find{it.first.key==target.key}
@@ -137,10 +137,17 @@ internal object MorningCheck {
             (planned==null||it.end<planned.end)}.minByOrNull{it.end}?:planned
         if(usual!=null){
             if(usual!==planned)s.put("catch",usual.first.depart).put("projected",false)
-            s.put("leaveBy",usual.first.depart-p.first.walk).put("arrival",usual.end)
+            if(usual.first.time>=ready)s.put("leaveBy",usual.first.time-p.first.walk) else s.remove("leaveBy")
+            s.put("arrival",usual.end)
                 .put("scheduled",base?.end?:usual.end)
         }
-        val proof=target.delayKnown||target.cancelled||forecast||usual?.trains?.any{it.delayed}==true
+        val uncertain=forecast||usual?.trains?.any{it.estimated}==true
+        val fragile=usual?.trains?.zipWithNext()?.any{(a,b)->
+            val arr=a.arrival?:return@any true
+            b.time-arr<p.transfer||b.depart-arr<p.transfer+2
+        }==true
+        s.put("uncertain",uncertain).put("fragile",fragile)
+        val proof=!uncertain&&(target.delayKnown||target.cancelled||usual?.trains?.any{it.delayed}==true)
         s.put("evidence",proof)
         val limit=deadline?:base?.end?:return s
         if(!proof||usual==null&&!target.cancelled||
@@ -148,16 +155,16 @@ internal object MorningCheck {
         // Rank every viable first departure. An alternative can itself require leaving early.
         val candidates=options.map{it to false}+paths(data.drop(main.size),p.transfer,now).map{it to true}
         val (pick,alt)=candidates.filter{(x,_)->
-            x.first.depart>=ready&&x.end<(usual?.end?:Int.MAX_VALUE)&&
-                (x.first.depart>=cut||w.advance&&(!forecast||x.first.delayKnown))
+            x.first.time>=ready&&x.trains.none{it.estimated}&&x.end<(usual?.end?:Int.MAX_VALUE)&&
+                (x.first.time>=cut||w.advance&&(!forecast||x.first.delayKnown))
         }.minWithOrNull(compareBy<Pair<Path,Boolean>>(
             {it.first.end>limit},{if(it.first.end>limit)it.first.end else 0},
             {maxOf(0,cut-it.first.first.depart)},{it.first.end},{it.second}
         ))?:return s
-        val early=pick.first.depart<cut
+        val early=pick.first.time<cut
         s.put("option",JSONObject().put("early",early).put("alternate",alt)
-            .put("advanceBy",maxOf(0,cut-pick.first.depart)).put("depart",pick.first.depart)
-            .put("end",pick.end).put("leave",pick.first.depart-p.first.walk).put("pins",JSONArray(pick.trains.map{it.key})))
+            .put("advanceBy",maxOf(0,cut-pick.first.time)).put("depart",pick.first.depart)
+            .put("end",pick.end).put("leave",pick.first.time-p.first.walk).put("pins",JSONArray(pick.trains.map{it.key})))
         return s
     }
 
@@ -169,6 +176,8 @@ internal object MorningCheck {
         val impact=if(s.optBoolean("evidence"))s.optInt("arrival")-s.optInt("scheduled") else 0
         val opt=s.optJSONObject("option")?.takeIf{!it.optBoolean("early")||w.advance}
         val prev=state.optString("kind")
+        val advisory=s.optBoolean("uncertain")&&!s.optBoolean("projected")&&s.optBoolean("known")&&
+            lag>0&&s.has("scheduled")&&s.optInt("arrival")-s.optInt("scheduled")>=5
         val severe=w.urgent&&s.optBoolean("evidence")&&s.has("deadline")&&s.optInt("arrival")>s.optInt("deadline")
         val kind=when{
             severe->"deadline"
@@ -176,10 +185,11 @@ internal object MorningCheck {
             opt!=null&&!opt.optBoolean("early")->"route"
             opt!=null&&w.advance->"early"
             impact>=10->"impact"
+            advisory->"delay"
             (w.sensitivity!=2||p.first.to==null)&&(lag>=p.threshold||series.takeLast(3).count{it>=p.threshold}>=2||
                 s.optBoolean("stopped")||s.optBoolean("bunched")||s.optBoolean("gap")&&w.sensitivity!=2)->"delay"
             series.isEmpty()&&!s.optBoolean("known")->return null
-            prev!=""&&prev!="normal"&&prev!="recovery"&&series.size>=2&&series.takeLast(2).all{it<p.threshold}&&
+            !s.optBoolean("uncertain")&&!s.optBoolean("fragile")&&prev!=""&&prev!="normal"&&prev!="recovery"&&series.size>=2&&series.takeLast(2).all{it<p.threshold}&&
                 d<p.threshold&&impact<5&&(!state.optBoolean("affected")||s.optBoolean("known")&&s.has("arrival"))->"recovery"
             w.normal&&prev.isEmpty()&&series.size>=2&&d<p.threshold->"normal"
             else->return null

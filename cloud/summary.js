@@ -1,3 +1,4 @@
+import {bestOf,rank} from '../dist/decision.js';
 import {connections} from '../dist/connection.js';
 import {canon,makeGraph} from '../dist/network.js';
 import {hm} from '../dist/jc-data.js';
@@ -10,7 +11,7 @@ const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Contr
 export async function railSummary(req,env){
  const q=new URL(req.url).searchParams;
  const a=canon(q.get('a')||''),b=canon(q.get('b')||''),via=canon(q.get('via')||'');
- const transfer=[0,3,5,10].includes(+q.get('transfer'))?+q.get('transfer'):3;
+ const transfer=[0,3,4,5,10].includes(+q.get('transfer'))?+q.get('transfer'):3;
  if(!a||!b||a===b)return json({error:'乗車駅と降車駅を指定してください。'},400);
  try{
   const lines=(await Promise.all(Object.keys(ops).map(op=>getNetwork(env,op).catch(()=>[])))).flat();
@@ -20,11 +21,14 @@ export async function railSummary(req,env){
    return json({error:'駅が見つかりません。'},404);
   const paths=graph.search(a,b,via);
   if(!paths.length)return json({error:'経路が見つかりません。'},404);
-  const legs=paths[0];
+  const candidates=env.JOURNEY_COMPARISON==='off'?[paths[0]]:paths.filter(p=>p.length<=4).slice(0,4);
+  if(!candidates.length)candidates.push(paths[0]);
   const name=k=>graph.stations.get(k)?.name||k;
-  const parts=await Promise.all(legs.map(leg=>boardFor(env,leg.line,leg.from,leg.to).catch(()=>null)));
+  const feeds=await Promise.all(candidates.map(path=>Promise.all(path.map(l=>boardFor(env,l.line,l.from,l.to).catch(()=>null)))));
   const now=Date.now();
-  const {stages}=connections(parts,[],now,transfer);
+  const winner=env.JOURNEY_COMPARISON==='off'?null:bestOf(feeds.flatMap((parts,index)=>rank(parts,now,transfer).map(r=>({...r,index}))));
+  const idx=winner?.index??0,legs=candidates[idx],parts=feeds[idx];
+  const {stages}=connections(parts,winner?.path||[],now,transfer);
   const first=stages[0]?.picked,last=stages.at(-1)?.picked;
   const delayMax=Math.max(0,...stages.flatMap(s=>s.rows.slice(0,5).map(t=>t.delay||0)));
   return json({
