@@ -119,14 +119,16 @@ class WidgetActivity:BoardActivity(){
             val header=row()
             header.fill(label(title,17,mainText,true))
             val more=button("⋮"){}.apply{background=null;textSize=22f;contentDescription=title+"のメニュー"}
-            header.addView(more,dp(40),dp(44))
+            header.addView(button("編集"){editor(id,p)}.apply{background=null;textSize=14f;setTextColor(accent)},dp(68),dp(46))
+            header.addView(more,dp(46),dp(46))
             body.addView(header)
             val view=boardImage()
             body.addView(view,-1,-2)
+            view.contentDescription=title+"を編集"
             view.setOnClickListener{editor(id,p)}
             val foot=row()
             val status=label("",14)
-            status.minWidth=dp(38);status.minHeight=dp(44);status.gravity=Gravity.CENTER
+            status.minWidth=dp(44);status.minHeight=dp(44);status.gravity=Gravity.CENTER
             val stamp=label("",13)
             foot.addView(status)
             foot.fill(label(listOf("時刻表","接近案内","自動切替")[c.mode],13))

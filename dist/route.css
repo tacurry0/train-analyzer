@@ -530,3 +530,57 @@ header #install{max-width:88px}
 .branch button{min-height:46px;color:var(--action)}
 #decision .partialRoute{font-size:14px}
 @media(max-width:370px){#journeyTools button{padding:7px;font-size:14px}header .tools button{width:36px}header .logo{font-size:15px}.pickList .pickRow{padding-inline:10px}}
+
+/* 4.1 — One destination board per direction. Keep the 4.0 clock and end cells. */
+.atBoard header :is(.logo,#preferences,#install,#wide),.atBoard :is(#boardTools,#addDest,#chronological){display:none}
+.atBoard #stationHeading{display:flex;align-items:center;gap:3px;min-width:0}
+.atBoard #stationStar{flex:none;width:44px}
+.atBoard .bar{height:auto;min-height:54px;gap:4px}
+.atBoard .tools{margin-left:auto;flex:none;gap:2px}
+.atBoard .tools button{width:44px}
+#stationMore{font-size:16px;letter-spacing:2px}
+.atBoard #stationHead:has(#stationForm[hidden]){display:none}
+.atBoard .rowhead{margin:6px 0 8px}
+.atBoard #clock{white-space:nowrap}
+.atBoard #quality{margin-left:auto}
+.atBoard #refresh{width:42px}
+.atBoard .modes button{min-height:36px}
+.atBoard #legs{gap:11px}
+#legs .stationBoard .boardTitle{min-height:46px}
+#legs .stationBoard .boardTitle .bandButton{display:flex;gap:7px;align-items:center;padding:5px 9px 5px 11px;min-height:45px;line-height:1.26;font-size:clamp(13px,calc(4.45cqw * var(--scale)),19px);font-weight:650}
+#legs .stationBoard .boardTitle .chip{display:flex;align-items:center;max-width:55%;font-weight:650;gap:7px}
+#legs .stationBoard .emblem{font-size:13px;min-width:26px;min-height:26px}
+#legs .stationBoard .bandButton .toward{margin-left:auto;text-align:right;min-width:0;color:#f5f6f9;font-size:1em;line-height:1.3}
+#legs .stationBoard .bandButton .caret{color:#b8bcc2;font-size:19px}
+#legs .stationBoard .ride{min-height:58px;padding:6px 13px}
+#legs .stationBoard .timing{font-variant-numeric:tabular-nums}
+#legs .stationBoard .timing.approaching:after{display:none}
+#legs .stationBoard .timing.approaching :is(time,small,strong){color:#ffdb58;font-weight:700}
+#legs .stationBoard .approaching strong{font-size:.78em}
+#legs .stationBoard :is(.railMap,.noTrack){min-height:58px;align-content:center}
+#legs .stationBoard .railMap{padding:28px 4% 5px}
+#legs .stationBoard .stopName{font-size:clamp(12px,3.9cqw,16px)}
+#legs .stationBoard .empty{min-height:116px;display:grid;place-content:center}
+#legs .stationBoard .railWarning{width:100%;color:#ffe29d;background:#382a17;text-align:left;min-height:44px;padding:7px 12px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#folded{margin-top:10px;width:100%}
+#nbExtras{display:flex;gap:7px;padding:8px 12px;border-top:1px solid var(--line)}
+#nbExtras button{background:var(--soft);border-radius:8px;min-height:44px;flex:1;font-size:14px;color:var(--ink)}
+#menuBody .stationAction,#locate button{display:flex;align-items:center;justify-content:space-between;min-height:48px;width:100%;text-align:left;border-bottom:1px solid var(--line);font-size:16px}
+#menuBody .stationAction:after{content:'›';color:var(--muted)}
+#locate #locateNow{color:var(--action);justify-content:center;background:var(--soft);border-radius:10px}
+#localList:not(:empty){margin:12px 0;color:var(--muted);font-size:14px}
+#localList button{color:var(--ink)}
+#menuBody .prefRow button{min-height:44px}
+#menuBody .prefRow .grip{min-width:36px}
+#menuBody .prefRow .chip{white-space:normal}
+#menuBody .prefRow>div{min-width:0}
+@media(max-width:354px){#legs .stationBoard .boardTitle .bandButton{gap:4px;padding-inline:8px}.atBoard .modes button{padding-inline:7px}.atBoard #refresh{width:36px}}
+.atBoard #chronological[aria-pressed=true]{display:block;color:var(--action)}
+.atBoard #chronological[aria-pressed=false]~#clock{display:inline}
+@media(max-width:480px){
+ #menuBody .prefRow{display:grid;grid-template-columns:1fr 1fr 44px;gap:5px 8px;padding:9px 0;border-bottom:1px solid var(--line)}
+ #menuBody .prefRow>div{grid-column:1/3}
+ #menuBody .prefRow .chip{font-size:15px;line-height:1.35}
+ #menuBody .prefRow .grip{grid-column:3;grid-row:1/3;align-self:stretch;min-width:44px}
+ #menuBody .prefRow small{font-size:14px}
+}

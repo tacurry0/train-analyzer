@@ -162,7 +162,7 @@ class AlertsActivity:BoardActivity(){
             }
         }
         if(all.isEmpty()){
-            body.gap(64)
+            body.gap(30)
             body.addView(ImageView(this).apply{
                 val icon=resources.getIdentifier("tab_bell","drawable",packageName)
                 if(icon!=0)setImageResource(icon)
@@ -172,6 +172,8 @@ class AlertsActivity:BoardActivity(){
             val center=row().apply{gravity=Gravity.CENTER}
             center.addView(button("＋  通知を追加",true){purpose()},dp(192),-2)
             body.addView(center)
+            body.gap(18)
+            body.wide("朝の見守りを設定"){requestedKind=AlertKind.MORNING;sources()}
         }
         for(original in all){
             val p=AlertStore.resolve(this,original,now)
@@ -201,7 +203,7 @@ class AlertsActivity:BoardActivity(){
             }
             tile.addView(label(range,26,if(p.enabled&&!paused)mainText else muted,true))
             tile.addView(label(p.type.label+"　"+p.dayLabel+if(p.skip)"（祝日を除く）" else ""))
-            tile.addView(label(p.legs.joinToString(" › "){it.line.name},13))
+            if(p.legs.size>1)tile.addView(label(p.legs.joinToString(" › "){it.line.code},13))
             if(paused)tile.addView(label(LocalDate.ofEpochDay(p.pauseThrough).toString()+" まで休止",13,yellow))
             if(p.type==AlertKind.MORNING){
                 val w=p.morning
@@ -233,7 +235,7 @@ class AlertsActivity:BoardActivity(){
             tile.setOnLongClickListener{actions(original);true}
             header.addView(button("⋮"){actions(original)}.apply{
                 contentDescription="その他";background=null;textSize=23f
-            },dp(40),dp(46))
+            },dp(46),dp(46))
         }
     }
     private fun sources(){

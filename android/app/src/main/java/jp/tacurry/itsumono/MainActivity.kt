@@ -30,6 +30,12 @@ fun View.insetSystemBars() {
 
 class MainActivity : Activity() {
     private lateinit var web:WebView
+    private var locationRequest:Pair<String,GeolocationPermissions.Callback>?=null
+    private fun finishLocation(allowed:Boolean){
+        val (origin,cb)=locationRequest?:return
+        locationRequest=null
+        cb.invoke(origin,allowed,false)
+    }
     private fun wide(enabled:Boolean){
         if(Build.VERSION.SDK_INT>=30){
             window.insetsController?.apply {
@@ -49,11 +55,24 @@ class MainActivity : Activity() {
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
             setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/4.0"
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/4.1"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
-            webChromeClient=WebChromeClient()
+            settings.setGeolocationEnabled(true)
+            webChromeClient=object:WebChromeClient(){
+                override fun onGeolocationPermissionsShowPrompt(origin:String,callback:GeolocationPermissions.Callback){
+                    if(origin.trimEnd('/')!=SITE||locationRequest!=null){
+                        callback.invoke(origin,false,false)
+                        return
+                    }
+                    locationRequest=origin to callback
+                    val coarse=android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    if(checkSelfPermission(coarse)==android.content.pm.PackageManager.PERMISSION_GRANTED)finishLocation(true)
+                    else requestPermissions(arrayOf(coarse),98)
+                }
+                override fun onGeolocationPermissionsHidePrompt(){locationRequest=null}
+            }
             webViewClient=object:WebViewClient(){
                 override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest):Boolean{
                     val u=r.url
@@ -186,6 +205,7 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
         super.onRequestPermissionsResult(code,permissions,results)
+        if(code==98)finishLocation(results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)
         if(code==97){
             val task=pendingRide;pendingRide=null
             if(task!=null&&results.firstOrNull()==0)beginRide(task) else toast("案内には通知の許可が必要です")
@@ -420,6 +440,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onDestroy(){
+        finishLocation(false)
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
         super.onDestroy()

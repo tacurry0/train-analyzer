@@ -33,6 +33,10 @@ test('APIから得たJR路線を収録し、通過駅、番線、日付、未知
  const day=service(now);
  t.mock.method(globalThis,'fetch',async url=>{
   const type=String(url).split('?')[0].split(':').at(-1);
+  if(type==='TrainInformation')return Response.json([
+   {'odpt:trainInformationText':{ja:'全体'}},
+   {'odpt:railway':'odpt.Railway:JR-East.Other','odpt:trainInformationText':{ja:'他線の運休'}},
+   {'odpt:railway':[rail],'odpt:trainInformationText':{ja:'運転見合わせ'}}]);
   if(type==='Railway')return Response.json([{'owl:sameAs':rail,'odpt:ascendingRailDirection':'up',
     'odpt:stationOrder':['A','B','C'].map(n=>({'odpt:station':station(n),'odpt:stationTitle':{ja:n}}))}]);
   if(type==='TrainTimetable')return Response.json([{'odpt:railway':rail,'odpt:calendar':'odpt.Calendar:'+day.cal,
@@ -44,6 +48,7 @@ test('APIから得たJR路線を収録し、通過駅、番線、日付、未知
  const get=path=>worker.fetch(new Request('https://test/api/'+path),{ODPT_CHALLENGE_KEY:'test'});
  assert.deepEqual((await (await get('lines')).json()).map(l=>l.id),[id]);
  const board=await (await get('station?line='+id+'&from=0&dir=1')).json();
+ assert.equal(board.message,'運転見合わせ');
  assert.equal(board.rows[0].platform,'3');
  assert.equal(board.rows[0].end,'C');
  assert.equal(board.rows[0].delay,null);

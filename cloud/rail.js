@@ -38,7 +38,7 @@ async function upstream(env,type,operator,params={},ttl=3600000){
  if(cached?.until>Date.now())return cached.data;
  if(basic)url.searchParams.set('acl:consumerKey',basic); if(jr)url.searchParams.set('acl:consumerKey',env.ODPT_CHALLENGE_KEY);
  return once('fetch:'+key,async()=>{
- const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(6500)});
+ const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(type==='TrainInformation'?1600:6500)});
  if(!res.ok)throw Error('fetch');
  const records=await res.json();
  if(!Array.isArray(records))throw Error('format');
@@ -211,8 +211,8 @@ async function stationRuns(env,line,from,to,day,direction){
  }
  return runs;
 }
-function lineMessage(raw,id){
- return [...new Set(raw.filter(r=>!r['odpt:railway']||[r['odpt:railway']].flat().includes('odpt.Railway:'+id)).map(r=>r['odpt:trainInformationText']?.ja||r['odpt:trainInformationStatus']?.ja).filter(Boolean))].join(' ／ ');
+function lineMessage(raw,id,requireLine=false){
+ return [...new Set(raw.filter(r=>(!requireLine&&!r['odpt:railway'])||[r['odpt:railway']].flat().includes('odpt.Railway:'+id)).map(r=>r['odpt:trainInformationText']?.ja||r['odpt:trainInformationStatus']?.ja).filter(Boolean))].join(' ／ ');
 }
 export async function railDepartures(req,env){
  const q=new URL(req.url).searchParams,id=q.get('line');
@@ -221,7 +221,7 @@ export async function railDepartures(req,env){
   return railJson(await boardFor(env,id,+q.get('from'),+q.get('to'),0,q.get('history')==='180'?180:0));
  }catch(e){return railJson({error:e.status===400?'駅情報を再取得してください。':'路線情報に接続できません。'},e.status||502)}
 }
-export async function boardFor(env,id,from,to,direction=0,history=0){
+export async function boardFor(env,id,from,to,direction=0,history=0,stationInfo=false){
  const op=id.split('.')[0];
   const network=await getNetwork(env,op),line=network.find(t=>t.id===id);
   if(!line?.stops[from]||(!(direction&&to==null)&&(!line.stops[to]||line.stops[from][0]===line.stops[to][0]))||
@@ -231,7 +231,7 @@ export async function boardFor(env,id,from,to,direction=0,history=0){
   const [table,live,status]=await Promise.allSettled([
    station?stationRuns(env,line,from,to,day,direction):getRuns(env,id,day),
    scheduled?[]:upstream(env,'Train',op,{railway:'odpt.Railway:'+id},30000),
-   scheduled?upstream(env,'TrainInformation',op,{},30000):[]
+   (scheduled||stationInfo)?upstream(env,'TrainInformation',op,{},30000):[]
   ]);
   // Not every catalog entry includes a train timetable. Try a station timetable separately.
   let runs=table.value||[],stationOnly=station;
@@ -242,7 +242,7 @@ export async function boardFor(env,id,from,to,direction=0,history=0){
   const ts=Date.now(),board=railBoard(line,network,runs,live.value||[],from,to,ts,direction,history);
   const names=new Map(network.flatMap(l=>l.stops));
   const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
-  return {...board,unverified:stationOnly&&to!=null&&!runs.length,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:scheduled?(status.value?lineMessage(status.value,id) :''):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
+  return {...board,unverified:stationOnly&&to!=null&&!runs.length,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:status.value?lineMessage(status.value,id,stationInfo):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
 }
 
 
@@ -251,7 +251,7 @@ export async function stationBoard(req,env){
  const q=new URL(req.url).searchParams,line=q.get('line'),from=Number(q.get('from')),dir=Number(q.get('dir'));
  if(!allowedLine(line)||!/^\d{1,3}$/.test(q.get('from'))||![1,-1].includes(dir))return railJson({error:'station'},400);
  try{
-  const b=await boardFor(env,line,from,null,dir,q.get('history')==='180'?180:0);
+  const b=await boardFor(env,line,from,null,dir,q.get('history')==='180'?180:0,true);
   const {ts,scheduled,unavailable,rows,inTransit,past,count,message,station,statusFailed}=b;
   return railJson({ts,scheduled,unavailable,rows,inTransit,past,count,message,station,statusFailed});
  }catch(e){return railJson({error:'station'},e.status||502)}
