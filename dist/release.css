@@ -266,3 +266,8 @@ body.itinerary.editingRoute #editor{margin-top:12px}
  #legs .compact .sighead .desc{font-size:12px}
  #legs .compact .sighead .linetitle{font-size:13px;letter-spacing:-.04em}
 }
+.itinerary .summary .tripSummary.historyGap{color:var(--amber);white-space:normal}
+.timeReview{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.wide .timeReview,.timeReview:has(#timeHint[hidden]){display:none}
+.itinerary .timeReview button{margin:0 4px;min-height:44px;font-size:14px;color:var(--action)}
+#nearby .nbTools:has(.nbManual[hidden]):has(.nbSort[hidden]){display:none}

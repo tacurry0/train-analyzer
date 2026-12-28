@@ -1,3 +1,4 @@
+import {morningCalls} from './morning-calls.js';
 // A station timetable can give an exact departure but no train ID. Never
 // promote a time-based match to a verified train, position or delay.
 import {checkedBoard} from './decision.js';
@@ -7,7 +8,7 @@ import {service} from './jc-data.js';
 // Only use the regular Seibu Shinjuku stopping patterns below. In particular
 // an express toward Seibu-Shinjuku cannot be assumed to stop at Nakai.
 export function serves(line,from,to,t){
- if(line.id!=='Seibu.Shinjuku'||t.stopVerified===false||t.cancelled||t.leftStation||t.past)return false;
+ if(line.id!=='Seibu.Shinjuku'||t.stopVerified===false||t.cancelled||t.wasCancelled||t.leftStation)return false;
  const names=line.stops.map(s=>s[1]),end=names.indexOf(t.end);
  if(!names[from]||!names[to]||from===to||end<0||(end-to)*(to-from)<0)return false;
  if(!['各駅停車','急行','準急'].includes(t.kind))return false;
@@ -43,14 +44,40 @@ export function estimateCalls(line,from,to,source,target){
 export function routeBoard(body,line,from,to,other=null){
  const verified=checkedBoard(body);
  if(!verified?.rows||line.id!=='Seibu.Shinjuku'||!body.station||!body.scheduled)return verified;
- const legacy=body.rows.filter(t=>t.approx&&t.departureProxy&&t.from===from&&t.to===to);
- const times=other?.station&&other.scheduled&&Array.isArray(other.rows)&&service(other.ts).ymd===service(body.ts).ymd
-  ?other.rows.filter(t=>t.from===to&&Math.sign(t.to-t.from)===Math.sign(to-from)):[];
- const estimates=estimateCalls(line,from,to,legacy,times);
- const extra=[...estimates,...(Array.isArray(body.stationEstimates)?body.stationEstimates:[])].filter(t=>
-  t.stationEstimate&&t.from===from&&t.to===to&&serves(line,from,to,t)&&Number.isInteger(t.time)&&
-  Number.isInteger(t.arrival)&&t.arrival>t.time&&!verified.rows.some(r=>r.time===t.time&&r.end===t.end));
- return extra.length?{...verified,rows:[...verified.rows,...extra].sort((a,b)=>a.time-b.time)}:verified;
+ const day=service(body.ts);
+ const raw=[...(body.past||[]),...body.rows];
+ const legacy=raw.filter(t=>t.approx&&t.departureProxy&&t.from===from&&t.to===to);
+ const supplied=Array.isArray(body.stationEstimates)?body.stationEstimates:[];
+ const times=other?.station&&other.scheduled&&Array.isArray(other.rows)&&service(other.ts).ymd===day.ymd
+  ?[...(other.past||[]),...other.rows].filter(t=>t.from===to&&Math.sign(t.to-t.from)===Math.sign(to-from)):[];
+ const reference=morningCalls(line,from,to,day,[...body.rows,...supplied]);
+ const key=t=>t.time+'/'+t.kind+'/'+t.end;
+ const durations=new Map(reference.map(t=>[key(t),t.arrival]));
+ const estimates=new Map();
+ for(const t of [...estimateCalls(line,from,to,legacy,times),...supplied]){
+  if(!t.stationEstimate||t.from!==from||t.to!==to||!serves(line,from,to,t)||!Number.isInteger(t.time)||
+    !Number.isInteger(t.arrival)||t.arrival<=t.time)continue;
+  estimates.set(key(t),{...t,arrival:durations.get(key(t))??t.arrival});
+ }
+ // A cold start cannot recover live observations. Only fill timetable gaps
+ // when the legacy service omits the historical schedule entirely.
+ if(body.historyMinutes!==180){
+  for(const t of reference){
+   if(t.time>=day.minute||t.time<day.minute-180||estimates.has(key(t)))continue;
+   estimates.set(key(t),{...t,number:'',from,to,stationEstimate:true,departureProxy:true,delay:null});
+  }
+ }
+ for(const t of [...raw,...(body.inTransit||[])]){
+  if(!t.approx||t.cancelled||t.wasCancelled||t.stopVerified===false)estimates.delete(key(t));
+ }
+ const rows=[...verified.rows],past=[...(verified.past||[])];
+ for(const t of estimates.values()){
+  if(t.time>=day.minute)rows.push(t);
+  else if(t.time>=day.minute-180)past.push(t);
+ }
+ const order=(a,b)=>a.time-b.time;
+ return {...verified,rows:rows.sort(order),past:past.sort(order),
+  ...(reference.length?{historyStart:Math.max(180,day.minute-180)}:{})};
 }
 
 // Disconnected timetables are for reference only. Never feed their picks
