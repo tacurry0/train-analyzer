@@ -250,3 +250,19 @@ body.itinerary.editingRoute #editor{margin-top:12px}
  #journeyTools #routeAlert span{display:none}
  #journeyTools #routeAlert svg{display:inline-block}
 }
+#legs .lcdglass .looseLabel{background:#272b30;color:#e4e8ee;font-size:14px;padding:5px 12px}
+#legs .stationEscape{color:#fff;background:#343d49;min-height:46px;border-radius:4px;width:100%}
+#legs .serviceNote{color:#ffcf57}
+.itinerary .summary .chooser:has(.tripSummary:not(:empty)){justify-content:space-between}
+.itinerary .summary .tripSummary{font-size:13px;font-weight:500;color:var(--quiet)}
+#legs .compact .scheduleArrow{flex:none;color:#d6dce3;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin:0 3px}
+#legs .compact .lcdglass .lcdrun{min-height:54px;padding-block:4px}
+#legs .compact+.connector{min-height:41px}
+#legs .compact .sighead{gap:4px}
+#legs .compact .lcdrun:last-child:after{display:none}
+#legs .compact+.connector .joint{min-height:40px}
+#legs .compact .lcdglass button.sighead{gap:5px;padding-inline:2cqi}
+@container(max-width:330px){
+ #legs .compact .sighead .desc{font-size:12px}
+ #legs .compact .sighead .linetitle{font-size:13px;letter-spacing:-.04em}
+}

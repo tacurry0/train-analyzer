@@ -1,6 +1,7 @@
 import {allowedLine,boardFor,getNetwork} from './rail.js';
 import {connections,candidatePair} from '../dist/connection.js';
-import {checkedBoard,compare} from '../dist/decision.js';
+import {routeBoard} from '../dist/station-estimates.js';
+import {compare} from '../dist/decision.js';
 import {service} from '../dist/jc-data.js';
 import {canon} from '../dist/network.js';
 
@@ -62,13 +63,17 @@ export async function journey(req,env){
   const row=r=>compact(r,routes[index]);
   // Reuse the same snapshots for the departure boards. Bound the response
   // to two trains per leg, including when more routes are compared.
-  const boards=parts.map(checkedBoard);
+  const boards=parts.map((part,i)=>{
+   const {line,from,to}=routes[index][i];
+   return routeBoard(part,network.find(x=>x.id===line),from,to);
+  });
   boards[0]={...boards[0],since:Math.max(leave,service(asOf).minute)+walk};
   const {stages,nextExpiry}=connections(boards,[],asOf,transfer);
   expiresAt=Math.min(expiresAt,nextExpiry);
   const candidates=stages.map(stage=>candidatePair(stage).map(t=>({
    number:t.number,kind:t.kind,end:t.end,time:t.time,depart:t.depart,
-   arrival:t.arrival,arrive:t.arrive,known:Number.isInteger(t.delay),proxy:!!t.departureProxy
+   arrival:t.arrival,arrive:t.arrive,known:Number.isInteger(t.delay),proxy:!!t.departureProxy,
+   ...(t.stationEstimate?{stationEstimate:true}:{})
   })));
   return {index,candidates,leaveBy:c.leaveBy,first:row(c.first),next:row(c.next),
    options:c.options.map(o=>({start:o.start,chosen:row(o.chosen)}))};

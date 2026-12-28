@@ -12,15 +12,15 @@ android {
         applicationId "jp.tacurry.itsumono"
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName "4.2"
+        versionCode 19
+        versionName "4.2.1"
     }
 
     buildTypes {
         debug { applicationIdSuffix ".board" }
         preview {
             initWith debug
-            applicationIdSuffix project.hasProperty('sideBySide') ? ".guide42" : ".guide"
+            applicationIdSuffix project.hasProperty('repair') ? ".route42" : (project.hasProperty('sideBySide') ? ".guide42" : ".guide")
             debuggable false
             matchingFallbacks = ['debug']
         }

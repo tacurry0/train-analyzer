@@ -1,3 +1,4 @@
+import {routeBoard,standaloneStage} from './station-estimates.js';
 import {closest,boardRows,boardAlert} from './station-view.js';
 import {checkedBoard,compare,missed,transferOffer} from './decision.js';
 import {leaveLabel,observe,signals} from './commute.js';
@@ -246,12 +247,7 @@ $('addDest').onclick=()=>{const key=stationKey;openSearch(false,key);bBox.input.
 function renderDecision(stages,now){
  const host=$('decision');host.replaceChildren();host.hidden=true;
  if(!selected||stationMode||selected.when||liveRide?.aboard)return;
- const unknown=activeRows.findIndex((b,i)=>b?.unverified&&!stages[i]?.picked);
- if(unknown>=0){
-  const l=legs[unknown],before=shown[unknown-1]?.arrive;
-  const message=(before!=null?name(legs[unknown-1].b)+'まで '+hm(before)+'頃　':'')+name(l.b)+'着は未確認';
-  host.append(el('p',message),btn(getLine(l).name+'の発車標を見る',()=>enterStation(l.a),'partialRoute'));
- }else if(shown[0]&&!shown[0].past){
+ if(shown[0]&&!shown[0].past){
   const c=calculate(now),x=c.chosen,first=c.first;
   if(x&&first&&shown[0].id===first.t.id&&!trainChoices.some(Boolean)){
    const delta=first.end-x.end;
@@ -463,6 +459,25 @@ function chain(ls){
   group.append(chip(getLine(leg)));
  });return group;
 }
+// Older deployments expose station departures under /departures only.
+// Read the second station once per direction per refresh and never block
+// confirmed boards indefinitely if that optional lookup is unavailable.
+async function readRouteBoard(body,leg,signal){
+ const line=getLine(leg);
+ let other;
+ if(line.id==='Seibu.Shinjuku'&&body.station&&body.scheduled&&body.rows.some(t=>t.approx)){
+  const to=leg.to+Math.sign(leg.to-leg.from);
+  if(line.stops[to]){
+   try{
+    const limit=AbortSignal.timeout(3000);
+    const r=await fetch('./api/departures?'+new URLSearchParams({line:leg.line,from:leg.to,to}),
+     {cache:'no-store',signal:signal&&AbortSignal.any?AbortSignal.any([signal,limit]):limit});
+    if(r.ok)other=await r.json();
+   }catch{}
+  }
+ }
+ return routeBoard(body,line,leg.from,leg.to,other);
+}
 async function variantSummary(path){
  const key=sig(path)+'/'+p.transfer+'/'+selected.when+'/'+selected.at,cached=variantCache.get(key);
  if(cached&&Date.now()-cached.ts<60000)return cached.text;
@@ -470,7 +485,7 @@ async function variantSummary(path){
   try{
    const r=await fetch('./api/departures?'+new URLSearchParams({line:leg.line,from:leg.from,to:leg.to,history:180}),{cache:'no-store',signal:AbortSignal.timeout(26000)});
    const body=await r.json();
-   return r.ok&&Array.isArray(body.rows)?checkedBoard(body):null;
+   return r.ok&&Array.isArray(body.rows)?await readRouteBoard(body,leg):null;
   }catch{return null}
  }));
  const filtered=timed(parts,Date.now());
@@ -502,7 +517,7 @@ function pick(index,request=null){
  variants.forEach((path,i)=>{
   const b=btn('',()=>pick(i));b.append(chain(path),el('small','到着時刻を確認中…','choiceSummary'),el('small',path.length===1?'乗り換えなし':'乗り換え '+(path.length-1)+'回'));b.setAttribute('aria-pressed',i===index);$('choices').append(b);
  });
- $('routeinfo').textContent=legs.length>1?legs.slice(1).map((l,i)=>name(legs[i].b)+(l.a===legs[i].b?'で乗り換え':' から '+name(l.a)+' へ徒歩で乗り換え')).join(' ／ ')+'　｜　乗り換えは最低'+p.transfer+'分で計算します。':'乗り換えなし　｜　乗車駅と降車駅の両方に停まる列車を表示しています。';
+ $('routeinfo').textContent='';
  $('feedback').textContent='';$('notice').textContent='列車を確認しています。';
  activeRows=legs.map(()=>null);
  draw();refresh();syncPush();
@@ -620,13 +635,22 @@ function routeSign(index,stage,info,map){
  if(line.code)head.append(el('span',line.code,'linecode'));
  head.append(el('span',title,'linetitle'),el('span',direction,'desc'));
  glass.append(head);
- if(!picked){head.disabled=true;return frame}
+ if(!picked){
+  head.onclick=()=>enterStation(leg.a);
+  head.setAttribute('aria-label',name(leg.a)+'駅の発車標を開く');
+  return frame;
+ }
+ if(stage.independent){
+  head.onclick=()=>enterStation(leg.a);
+  head.setAttribute('aria-label',name(leg.a)+'駅の発車標を開く');
+  glass.append(el('div',name(leg.a)+'発の時刻表　接続未確認','looseLabel'));
+ }
  const pair=candidatePair(stage,rowAnchors[index]);
  rowAnchors[index]=pair[0].id;
  const rows=twoRides&&!map?pair:[picked];
  for(const t of rows){
-  const active=t===picked,late=t.depart!==t.time;
-  const row=btn('',active?detail:()=>chooseRow(index,t),'lcdrun'+(late?' retimed':''));
+  const active=!stage.independent&&t===picked,late=t.depart!==t.time;
+  const row=btn('',stage.independent?()=>detailsFor({...leg,line},t):active?detail:()=>chooseRow(index,t),'lcdrun'+(late?' retimed':''));
   row.setAttribute('aria-pressed',String(active));
   const kind=loop?'山手線':t.kind||'種別不明';
   const tint=loop?'#b5e54f':/特急/.test(kind)?'#ff7787':/急行|特快/.test(kind)?'#ff9752':/快速/.test(kind)?'#ffcb57':'#73d6ff';
@@ -647,7 +671,7 @@ function routeSign(index,stage,info,map){
    dep.append(signal);
   }
   const right=el('span','','rightpair');
-  const bound=loop&&(!t.end||/回り|山手線|方面/.test(t.end))?direction:t.end||'行先不明';
+  const bound=loop&&(!t.end||/回り|山手線|方面/.test(t.end))?direction:t.end||name(leg.b)+'方面';
   const end=el('strong',bound,'terminal'+(loop?' loop':'')+(bound.length>7?' long':''));
   if(!/(行|行き|方面|回り|行先不明)$/.test(bound))end.append(el('small','行'));
   right.append(end);
@@ -660,11 +684,20 @@ function routeSign(index,stage,info,map){
   }
   row.append(marker,spec,dep,right);
   row.setAttribute('aria-label',[kind,dep.textContent,end.textContent,right.children[1]?.textContent||'',
-   Number.isInteger(t.delay)?describe(t):'遅れ未確認',active?'選択中・詳細を見る':'この便を選択'].join(' '));
+   Number.isInteger(t.delay)?describe(t):'遅れ未確認',stage.independent?'接続未確認・詳細を見る':active?'選択中・詳細を見る':'この便を選択'].join(' '));
   glass.append(row);
  }
  if(map)glass.append(showPosition(picked,index));
- glass.append(btn(index?'ほかの便 ﹀':'前後の便 ﹀',()=>openNearby(index),'reveal'));
+ if(stage.independent){
+  glass.append(btn(name(leg.a)+'駅から検索',()=>lookup({a:leg.a,b:selected.b,via:'',id:sig(legs.slice(index)),when:selected.when,at:selected.at,keepTime:true}),'reveal'));
+  return frame;
+ }
+ if(legs.length>=3&&!map&&twoRides){
+  frame.classList.add('compact');
+  head.onclick=()=>openNearby(index);
+  head.setAttribute('aria-label',name(leg.a)+'駅 '+title+' '+direction+'・前後の便');
+  head.append(el('span','','scheduleArrow'));
+ }else glass.append(btn(index?'ほかの便 ﹀':'前後の便 ﹀',()=>openNearby(index),'reveal'));
  if(native&&picked.past)glass.append(btn('この電車に乗った',()=>pickRide(index,picked),'pastSelect'));
  return frame;
 }
@@ -816,7 +849,8 @@ function draw(automatic=false){
  if(selected?.when==='depart'&&queryMinute()<service(now).minute&&!past&&activeRows[0]?.rows){
   $('feedback').textContent='指定時刻の記録がないため、取得できた便から表示しています。';
  }
- $('journeyTools').hidden=!shown[0]||!!past||!shown.at(-1);
+ const inferred=shown.some(t=>t?.stationEstimate);
+ $('journeyTools').hidden=inferred||!shown[0]||!!past||!shown.at(-1);
  $('tryLater').hidden=!!selected?.when;
  $('travel').textContent=native?'案内開始':shown[0]?.depart<=service(now).minute+1?'乗った':'この便で行く';
  $('timeHint').hidden=!selected?.when;
@@ -825,9 +859,9 @@ function draw(automatic=false){
 
  const first=stages[0]?.picked,last=stages.at(-1)?.picked;
  renderDecision(stages,now);
- if(summaryEl)summaryEl.replaceChildren();
+ if(summaryEl)summaryEl.textContent=inferred?'≈ 到着は時刻表から推定':'';
  if(first&&last&&last.arrive!=null){
-  hero.append(arrivalClock(last));hero.hidden=false;
+  hero.append(arrivalClock(inferred?{...last,departureProxy:true}:last));hero.hidden=false;
   hero.setAttribute('aria-label',name(selected.b)+' '+hm(last.arrive)+'着');
  }
  let next=Math.min(60000-now%60000,nextExpiry-now);
@@ -860,17 +894,23 @@ function draw(automatic=false){
    info.append(d);
   }
   if(!data?.scheduled&&data?.count&&data.count.trips&&service(data.ts).ymd===service(now).ymd)info.append(situation(data,i,now));
-  const panel=routeSign(i,stages[i],info,mode==='approach');
+  const detached=after===null&&!busy&&!['arrive','last'].includes(selected?.when)
+   ?standaloneStage(data,now,Math.max(service(now).minute,selected?.when==='depart'?queryMinute():0)):null;
+  const panel=routeSign(i,detached||stages[i],info,mode==='approach');
   const cancelled=(data?.rows||[]).filter(t=>t.cancelled===true&&t.at&&t.until>now&&t.time>=after);
   if(cancelled.length)panel.append(el('div','運休　'+cancelled.map(t=>hm(t.time)+' '+(t.kind||'')+' '+(t.end||'')).join(' ／ '),'cancelled'));
-  if(!data||data.error||!rows.length){
+  if(detached){
+   const expiry=detached.rows.map(t=>t.until).filter(v=>v>now);
+   if(expiry.length)next=Math.min(next,Math.min(...expiry)-now);
+  }else if(!data||data.error||!rows.length){
    const back=selected.when&&selected.when!=='last'&&queryMinute()<service(now).minute;
-   const msg=data?.unverified?'停車を確認できません。':filtered[i]?.outOfRange?'過去の検索は同じ営業日の3時間前までです。':back&&!rows.length&&data?.rows?'この時間の記録はありません。'+(native?'乗った便の時刻を手入力できます。':''):i===0&&selected.when&&data?.rows?.length&&!rows.length&&activeRows.every(d=>d?.rows)?'指定条件で乗り継げる便がありません。':!data?'列車を確認しています…':after===null?'前の区間の到着時刻がわからないため、乗り継ぎを表示できません。':data.error||(data.unavailable==='table'?'時刻表を取得できません。':!data.count.table?'この路線の列車時刻表は本日取得できません。':!data.count.trips?'直通の停車列車を確認できません。乗換駅を指定して再検索してください。':i?hm(after)+' 以降に乗り継げる本日の便はありません。':'本日の乗車候補はありません。');
+   const msg=data?.unverified&&!data.rows?.length?name(leg.b)+'への停車未確認':filtered[i]?.outOfRange?'過去の検索は同じ営業日の3時間前までです。':back&&!rows.length&&data?.rows?'この時間の記録はありません。'+(native?'乗った便の時刻を手入力できます。':''):i===0&&selected.when&&data?.rows?.length&&!rows.length&&activeRows.every(d=>d?.rows)?'指定条件で乗り継げる便がありません。':!data?'列車を確認しています…':after===null?'接続未確認':data.error||(data.unavailable==='table'?'時刻表を取得できません。':!data.count.table?'この路線の列車時刻表は本日取得できません。':!data.count.trips?'直通の停車列車を確認できません。乗換駅を指定して再検索してください。':i?hm(after)+' 以降に乗り継げる本日の便はありません。':'本日の乗車候補はありません。');
    panel.append(el('div',msg,'empty'));
+   if(data&&!busy)panel.append(btn(name(leg.a)+'駅の発車標を見る　›',()=>enterStation(leg.a),'stationEscape'));
   }else{
    if(data.unavailable==='live'&&info.childElementCount===1)info.append(el('p','現在、列車位置を取得できません。'));
    if(data.scheduled)info.append(el('p','現在は時刻表を表示しています。'));
-   if(data.message)panel.append(btn('運行情報あり　›',()=>detailsFor({...leg,line},picked,{info}),'serviceNote'));
+   if(data.message&&!/^(?:西武鉄道各線は|現在、)?平常(?:通り|どおり)(?:運行しております|運転しています)。?$/.test(data.message.trim()))panel.append(btn('運行情報あり　›',()=>detailsFor({...leg,line},picked,{info}),'serviceNote'));
   }
   list.append(panel);
  });
@@ -916,7 +956,7 @@ function controls(){
 }
 function notify(process){
  const now=Date.now(),day=service(now),details=[],changesList=[];
- const {stages}=connections(timed(activeRows,now),trainChoices,now,p.transfer);
+ const {stages}=connections(timed(activeRows,now).map(checkedBoard),trainChoices.map(t=>t?.stationEstimate?null:t),now,p.transfer);
  for(let i=0;i<legs.length;i++){
   const leg=legs[i],rows=stages[i].rows.filter(r=>immediate?r.depart<=day.minute+30:inWindow(r,p,day));
   const count=rows.filter(t=>t.delay>=p.limit).length,missing=rows.filter(t=>t.delay===null).length;
@@ -949,8 +989,8 @@ async function refresh(){
    const body=await r.json();
    if(!r.ok||!Array.isArray(body.rows)||!body.count)throw Error();
    if(body.unavailable==='table')throw Error();
-   return rememberBoard(sig([leg]),checkedBoard(body));
-  }catch{return checkedBoard(previousBoard(sig([leg])))||{error:'時刻表を取得できません。'}}
+   return rememberBoard(sig([leg]),await readRouteBoard(body,leg,abort.signal));
+  }catch{return routeBoard(previousBoard(sig([leg])),getLine(leg),leg.from,leg.to)||{error:'時刻表を取得できません。'}}
  }));
  clearTimeout(timeout);if(v!==epoch)return;
  busy=false;activeRows=results;
@@ -1539,7 +1579,7 @@ async function detailsFor(b,t,route){
  header.append(chip(line),el('b',t.kind+'　'+(t.end||'行先不明')+(t.end&&!t.end.endsWith('行')?'行':'')));
  const source=el('p',t.loc||'位置未確認'),view=el('div','停車駅を確認しています…','stops');
  box.replaceChildren(header,source);
- if(native&&t.depart<=service(Date.now()).minute)box.append(btn('この電車に乗った',()=>{
+ if(native&&!t.stationEstimate&&t.depart<=service(Date.now()).minute)box.append(btn('この電車に乗った',()=>{
   $('trainDetail').close();pickRide(route?.index??0,t,route?null:b);
  },'primary'));
  if(route?.choose)box.append(btn(route.fixed?'この便の固定を解除':'この便を固定',()=>{
@@ -1571,7 +1611,7 @@ async function detailsFor(b,t,route){
   const live=t.until>Date.now()&&t.at;
   const delay=live&&Number.isInteger(t.delay)?t.delay:0;
   view.replaceChildren();
-  source.textContent=live?t.loc||'位置未確認':'位置未確認';
+  source.textContent=t.stationEstimate?'到着は駅時刻表からの推定です。':live?t.loc||'位置未確認':'位置未確認';
   const loc=source.textContent.split(' → ')[0].replace(/付近$/,'');
   const idx=stops.findIndex(s=>s.name===loc);
   const moving=source.textContent.includes(' → ');
@@ -1615,6 +1655,7 @@ function queryMinute(){
  return (h<3?h+24:h)*60+m;
 }
 function pickRide(leg,train,board=null,direct=!!train){
+ if(train?.stationEstimate){$('feedback').textContent='推定の便は乗車記録に使えません。';return}
  const clock=train?.depart??(selected?.at?queryMinute():service(Date.now()).minute);
  window.trainPickData=()=>({leg,train,clock,direct,day:Math.floor((Date.now()+6*3600000)/86400000),board:board?{line:board.line,from:board.from,dir:board.dir}:null,route:board?null:window.trainNotificationRoutes()});
  location.href='/android-pick';
@@ -1632,7 +1673,7 @@ function openNearby(i,b=null,initial=null){
  const now=Date.now(),leg=legs[i],feed=b?b.data:activeRows[i],line=b?.line||getLine(leg);
  const after=!b&&!webTrip&&i>0&&shown[i-1]?.arrive!=null?shown[i-1].arrive+p.transfer:null;
  const rows=nearby(feed,now,b?initial:shown[i],after);
- const rank=!b&&i===0?new Map(fastest(activeRows,now,p.transfer).map(x=>[x.t.id,x])):null;
+ const rank=!b&&i===0&&!feed?.rows?.some(t=>t.stationEstimate)?new Map(fastest(activeRows,now,p.transfer).map(x=>[x.t.id,x])):null;
  function choose(t,path){
   if(!native&&!b&&webTrip&&webTrip.q.id===selected?.id){
    if(t.depart<=service(Date.now()).minute+1)return webBoard(i,t);
@@ -1721,7 +1762,7 @@ function rememberBoard(key,b){
  try{
   const keys=Object.keys(localStorage).filter(k=>k.startsWith(cachePrefix));
   if(keys.length>=20)localStorage.removeItem(keys[0]);
-  localStorage.setItem(cachePrefix+key,JSON.stringify({...b,rows:b.rows.slice(0,90),positions:[],message:'',inTransit:[]}));
+  localStorage.setItem(cachePrefix+key,JSON.stringify({...b,stationEstimates:b.rows.filter(t=>t.stationEstimate&&t.time>=service(b.ts).minute).slice(0,90),rows:b.rows.filter(t=>!t.stationEstimate).slice(0,90),positions:[],message:'',inTransit:[]}));
  }catch{}
  return b;
 }

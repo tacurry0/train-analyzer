@@ -1,7 +1,7 @@
 import {service} from './jc-data.js';
 
 function identify(t,day){
- return [day.ymd,t.number,t.time,t.arrival,t.end].join('/');
+ return [day.ymd,t.number,t.time,t.stationEstimate?t.kind:t.arrival,t.end].join('/');
 }
 function estimate(source,day,now){
  const t=source.at&&source.at<=now+10000&&source.until>now?source:{...source,delay:null,at:null,seconds:null,loc:'位置未確認'};

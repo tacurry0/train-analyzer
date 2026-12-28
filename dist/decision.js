@@ -5,7 +5,7 @@ import {service} from './jc-data.js';
 
 export function checkedBoard(part){
  if(!part?.rows)return part;
- const safe=t=>!t.approx&&t.stopVerified!==false;
+ const safe=t=>!t.stationEstimate&&!t.approx&&t.stopVerified!==false;
  const rows=part.rows.filter(safe);
  return {...part,rows,unverified:!!part.unverified||rows.length<part.rows.length,
   inTransit:part.inTransit?.filter(safe),past:part.past?.filter(safe)};

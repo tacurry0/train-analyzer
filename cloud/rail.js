@@ -1,3 +1,4 @@
+import {estimateCalls} from '../dist/station-estimates.js';
 import {service,validPeriod} from '../dist/jc-data.js';
 const railMemo=new Map(),tableMemo=new Map(),pending=new Map();
 // A single worker often serves both directions of a station simultaneously.
@@ -182,17 +183,22 @@ export function railBoard(line,all,runs,raw,from,to,ts,direction=0,history=0){
  return {rows,inTransit,...(history?{past:past.sort((a,b)=>a.time-b.time)}:{}),count:{table:runs.length,trips:candidates.length,active:byNo.size,matched:rows.filter(r=>r.at).length}};
 }
 
-async function stationRuns(env,line,from,to,day,direction){
+function timetableRef(row){
+ const ref=row['odpt:trainTimetable']||row['odpt:train'];
+ return typeof ref==='string'?ref:'';
+}
+async function stationRuns(env,line,from,to,day,direction,estimates=[]){
  const id=line.id,op=id.split('.')[0],a=line.stops[from][0],b=line.stops[to]?.[0];
  const dir=(direction||to-from)>0?line.asc:line.desc;
  const read=async code=>{
   const raw=await upstream(env,'StationTimetable',op,{station:'odpt.Station:'+id+'.'+code,calendar:'odpt.Calendar:'+day.cal});
   return raw.filter(r=>r['odpt:railway']==='odpt.Railway:'+id&&(!dir||r['odpt:railDirection']===dir)).flatMap(r=>(r['odpt:stationTimetableObject']||[]).map(x=>({
-   dir:r['odpt:railDirection'],number:runNo(x),time:timeValue(x['odpt:departureTime']),end:short(x['odpt:destinationStation']?.[0]),kind:short(x['odpt:trainType']),platform:platform(x)
+   dir:r['odpt:railDirection'],ref:timetableRef(x),number:runNo(x),time:timeValue(x['odpt:departureTime']),end:short(x['odpt:destinationStation']?.[0]),kind:short(x['odpt:trainType']),platform:platform(x)
   })));
  };
  const [src,dst]=await Promise.all([read(a),b?read(b).catch(()=>[]):[]]);
- const runs=[];
+ const runs=[],unmatched=[],used=new Set();
+ const entry=x=>({time:x.time,kind:railKinds[x.kind]||'種別不明',number:x.number,end:line.stops.find(s=>s[0]===x.end)?.[1]});
  for(const x of src){
   if(x.time<0)continue;
   const k=line.stops.findIndex(t=>t[0]===x.end);
@@ -203,11 +209,18 @@ async function stationRuns(env,line,from,to,day,direction){
   }
   if(k>=0&&(k-to)*(to-from)<0)continue;
   // Direction and a terminus beyond b do not prove this train calls at b.
-  const matches=dst.filter(y=>x.number&&x.number===y.number&&x.dir&&x.dir===y.dir&&y.time>x.time&&
-    (!x.end||!y.end||x.end===y.end));
-  if(matches.length!==1||src.filter(y=>x.number===y.number&&x.dir===y.dir).length!==1)continue;
+  const same=y=>x.dir&&x.dir===y.dir&&(x.ref&&y.ref?x.ref===y.ref:x.number&&x.number===y.number);
+  const matches=dst.filter(y=>same(y)&&y.time>x.time&&(!x.end||!y.end||x.end===y.end));
+  if(matches.length!==1||src.filter(same).length!==1||used.has(matches[0])){
+   if(!x.number&&!x.ref&&dir)unmatched.push(entry(x));
+   continue;
+  }
   const match=matches[0];
+  used.add(match);
   runs.push({...x,kind:railKinds[x.kind]||'種別不明',stops:[[a,x.time,-1,x.platform],[b,match.time,-1,match.platform]]});
+ }
+ if(to!=null&&unmatched.length&&line.id==='Seibu.Shinjuku'){
+  estimates.push(...estimateCalls(line,from,to,unmatched,dst.filter(t=>!used.has(t)).map(entry)).filter(t=>t.time>=day.minute));
  }
  return runs;
 }
@@ -227,9 +240,10 @@ export async function boardFor(env,id,from,to,direction=0,history=0,stationInfo=
   if(!line?.stops[from]||(!(direction&&to==null)&&(!line.stops[to]||line.stops[from][0]===line.stops[to][0]))||
      (direction&&id!=='JR-East.Yamanote'&&(!line.stops[from+direction]||(to!=null&&Math.sign(to-from)!==direction))))throw Object.assign(Error('station'),{status:400});
   const day=service(Date.now());
+  const stationEstimates=[];
   const scheduled=['TokyoMetro','Seibu'].includes(op),station=['Keikyu','Seibu'].includes(op);
   const [table,live,status]=await Promise.allSettled([
-   station?stationRuns(env,line,from,to,day,direction):getRuns(env,id,day),
+   station?stationRuns(env,line,from,to,day,direction,stationEstimates):getRuns(env,id,day),
    scheduled?[]:upstream(env,'Train',op,{railway:'odpt.Railway:'+id},30000),
    (scheduled||stationInfo)?upstream(env,'TrainInformation',op,{},30000):[]
   ]);
@@ -242,7 +256,7 @@ export async function boardFor(env,id,from,to,direction=0,history=0,stationInfo=
   const ts=Date.now(),board=railBoard(line,network,runs,live.value||[],from,to,ts,direction,history);
   const names=new Map(network.flatMap(l=>l.stops));
   const positions=scheduled?[]:[...positionsByNumber(live.value||[],id,ts)].filter(([,v])=>v&&names.has(v.a)).map(([no,v])=>({no,until:v.until,loc:names.get(v.a)+(names.has(v.b)?' → '+names.get(v.b):'付近'),delay:Number.isInteger(v.sec)&&v.sec>=0?Math.floor(v.sec/60):null}));
-  return {...board,unverified:stationOnly&&to!=null&&!runs.length,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:status.value?lineMessage(status.value,id,stationInfo):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
+  return {...board,...(stationEstimates.length?{stationEstimates}:{}),unverified:stationOnly&&to!=null&&!runs.length,statusFailed:status.status==='rejected',ts,scheduled,station:stationOnly,positions,message:status.value?lineMessage(status.value,id,stationInfo):'',unavailable:!runs.length&&table.status!=='fulfilled'?'table':live.status!=='fulfilled'?'live':''};
 }
 
 
