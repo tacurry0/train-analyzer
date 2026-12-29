@@ -43,10 +43,12 @@ class MainActivity : Activity() {
                 if(enabled)hide(WindowInsets.Type.systemBars()) else show(WindowInsets.Type.systemBars())
             }
         } else window.decorView.systemUiVisibility=if(enabled)
-            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else 0
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else if(lightSurface())
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
     }
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state:Bundle?) {
+        applyGuideTheme()
         super.onCreate(state)
         kotlin.concurrent.thread{RideJournal.prune(applicationContext)}
         Boards.migrate(this)
@@ -54,8 +56,8 @@ class MainActivity : Activity() {
         CloudAlerts.sync(this)
         val root=FrameLayout(this).apply { insetSystemBars() }
         web=WebView(this).apply {
-            setBackgroundColor(0xff121316.toInt())
-            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/4.2"
+            setBackgroundColor(if(lightSurface())0xffffffff.toInt() else 0xff111923.toInt())
+            settings.userAgentString=settings.userAgentString+" TrainAnalyzer/4.3"
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
             settings.allowFileAccess=false
@@ -356,8 +358,18 @@ class MainActivity : Activity() {
     }
     private fun style(theme:String?,scale:String?){
         val n=scale?.toIntOrNull()?:100
-        if(n in listOf(90,100,115,130)&&theme in listOf("light","dark","system"))
+        if(n in listOf(90,100,115,130)&&theme in listOf("light","dark","system")){
             getSharedPreferences("display",0).edit().putString("theme",theme).putInt("scale",n).apply()
+            val light=lightSurface()
+            val color=if(light)0xffffffff.toInt() else 0xff111923.toInt()
+            web.setBackgroundColor(color)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(color))
+            window.statusBarColor=color
+            window.navigationBarColor=color
+            val flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val view=window.decorView
+            view.systemUiVisibility=if(light)view.systemUiVisibility or flags else view.systemUiVisibility and flags.inv()
+        }
     }
     private fun backup(){
         AlertDialog.Builder(this).setTitle("設定のバックアップ")
@@ -425,7 +437,7 @@ class MainActivity : Activity() {
                                 plans.forEach{AlertStore.put(this,it.copy(id=AlertStore.newId(this),widget=0,enabled=false,pauseThrough=0))}
                                 AlertStore.prefs(this).edit().putBoolean("nativeRide",bundle.optBoolean("nativeRide"))
                                     .putString("templates",bundle.getJSONArray("widgets").toString()).apply()
-                                style(webData.optString("rail-v1-theme","system").trim('"'),webData.optString("rail-v1-scale","100").trim('"'))
+                                style(webData.optString("rail-v1-theme","light").trim('"'),webData.optString("rail-v1-scale","100").trim('"'))
                                 web.reload();toast("設定を復元しました")
                             }
                         }.show()

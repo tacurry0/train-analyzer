@@ -16,26 +16,18 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
     private val strong=Typeface.create("sans-serif",Typeface.BOLD)
     private val normal=Typeface.create("sans-serif",Typeface.NORMAL)
     private val unit=min(w/360f,h/124f)
-    private val white=0xfff5f8fc.toInt()
-    private val gray=0xffadbdcd.toInt()
-    private val yellow=0xffffde50.toInt()
-    private val statusInk=0xffd3d7df.toInt()
-    private val black=0xff070c12.toInt()
-    private val red=0xffff6872.toInt()
-    private val rule=0xff3a4958.toInt()
-    private val color=runCatching { Color.parseColor(config!!.line.obj.getString("color")) }.getOrDefault(statusInk)
-    private val accent=when(config?.line?.code){
-        "JA"->0xfff5f8fc.toInt()
-        "JC"->0xffff994d.toInt()
-        "JY"->0xffb6eb58.toInt()
-        else->Color.rgb(89+Color.red(color)*166/255,89+Color.green(color)*166/255,89+Color.blue(color)*166/255)
-    }
-    private fun box(x:Float,y:Float,width:Float,height:Float,c:Int,r:Float=0f){
+    private val ink=0xff142438.toInt()
+    private val gray=0xff506074.toInt()
+    private val statusInk=gray
+    private val paper=Color.WHITE
+    private val rule=0xffc5cfdb.toInt()
+    private val accent=0xff105bc5.toInt()
+    private fun box(x:Float,y:Float,width:Float,height:Float,c:Int){
         paint.color=c;paint.style=Paint.Style.FILL
-        g.drawRoundRect(x,y,x+width,y+height,r,r,paint)
+        g.drawRect(x,y,x+width,y+height,paint)
     }
     // Fit the glyphs as a group. Never stretch just the horizontal or vertical axis.
-    private fun text(s:String,x:Float,y:Float,width:Float,height:Float,size:Float,c:Int=white,bold:Boolean=true,align:Int=0){
+    private fun text(s:String,x:Float,y:Float,width:Float,height:Float,size:Float,c:Int=ink,bold:Boolean=true,align:Int=0){
         if(s.isEmpty()||width<=0||height<=0)return
         paint.color=c;paint.style=Paint.Style.FILL
         paint.typeface=if(bold)strong else normal
@@ -55,23 +47,20 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
     }
     private fun refresh(x:Float,y:Float,r:Float){
         if(busy)return
-        stroke(if(data.failed)yellow else white,r*.22f)
+        stroke(if(data.failed)accent else ink,r*.22f)
         g.drawArc(x-r,y-r,x+r,y+r,23f,292f,false,paint)
         g.drawLine(x+.78f*r,y-1.24f*r,x+.78f*r,y-.6f*r,paint)
         g.drawLine(x+.78f*r,y-.6f*r,x,y-.6f*r,paint)
-        if(data.failed)text("!",x-r/2,y-r*.64f,r,r*1.28f,r*1.5f,yellow)
+        if(data.failed)text("!",x-r/2,y-r*.64f,r,r*1.28f,r*1.5f,accent)
     }
     private fun status(x:Float,y:Float,r:Float,t:Departure){
         if(t.subMinute){
-            paint.color=yellow;paint.style=Paint.Style.FILL
+            stroke(accent,r*.16f)
             g.drawCircle(x,y,r,paint)
-            stroke(black,r*.22f)
             g.drawLine(x,y-.5f*r,x,y,paint)
             g.drawLine(x,y,x+.4f*r,y+.2f*r,paint)
         }else if(t.onTime){
-            paint.color=statusInk;paint.style=Paint.Style.FILL
-            g.drawCircle(x,y,r,paint)
-            stroke(black,r*.26f)
+            stroke(statusInk,r*.22f)
             g.drawLine(x-.47f*r,y,x-.13f*r,y+.35f*r,paint)
             g.drawLine(x-.13f*r,y+.35f*r,x+.5f*r,y-.34f*r,paint)
         }else{
@@ -85,19 +74,17 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val c=config?:return
         val t=data.trains.firstOrNull()?:return
         if(!compact&&heading.isEmpty()){draw();return}
-        box(0f,0f,w,h,black,9f)
+        box(0f,0f,w,h,paper)
         val row=if(compact)h else 49f
-        if(!compact)text(heading,12f,0f,w-24f,h-row,15f,if(t.cancelled)red else yellow,true,-1)
+        if(!compact)text(heading,12f,0f,w-24f,h-row,15f,accent,true,-1)
         val y=h-row
-        box(9f,y+(row-27f)/2,27f,27f,color,5f)
-        box(12f,y+(row-21f)/2,21f,21f,white,3f)
-        text(c.line.code,13f,y,19f,row,13f,black)
-        text(c.station,43f,y,71f,row,18f,white,true,-1)
+        text(c.line.code,13f,y,19f,row,13f,accent)
+        text(c.station,43f,y,71f,row,18f,ink,true,-1)
         if(t.delayed)text(hm(t.time)+" →",115f,y,61f,row,14f,gray)
         else if(!t.cancelled)status(161f,y+row/2,7f,t)
         text(if(t.cancelled)"運休" else hm(t.depart),180f,y,79f,row,26f,
-            if(t.cancelled)red else if(t.delayed)yellow else if(t.delayKnown)white else gray)
-        text(t.destination(),264f,y,w-274f,row,17f,white,true,1)
+            if(t.cancelled||t.delayed)accent else if(t.delayKnown)ink else gray)
+        text(t.destination(),264f,y,w-274f,row,17f,ink,true,1)
     }
     // Logical width is always 360. The OS supplies the notification header and actions.
     private fun pair(old:Int?,value:Int,x:Float,y:Float,width:Float,height:Float,size:Float,suffix:String,estimate:Boolean=false){
@@ -105,7 +92,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val left=if(changed)width*.43f else 0f
         if(changed)text(hm(old!!)+" →",x,y+1,left-4,height,size*.64f,gray,false,1)
         text((if(estimate&&!changed)"≈ " else "")+hm(value)+suffix,x+left,y,width-left,height,size,
-            if(changed)yellow else white,true,1)
+            if(changed)accent else ink,true,1)
     }
     private fun connectionBoard(r:RideCard,compact:Boolean){
         val c=r.next!!
@@ -113,19 +100,17 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val gap=r.gap
         val tone=when{
             r.offline||r.link.unavailable->gray
-            r.confirm!=null->yellow
-            gap==null||gap<r.minimum->red
-            gap<=r.minimum+1->yellow
-            else->white
+            r.confirm!=null->accent
+            gap==null||gap<r.minimum->accent
+            gap<=r.minimum+1->accent
+            else->ink
         }
         val head=if(compact)48f else 33f
-        box(0f,0f,w,head,0xff202d3b.toInt())
-        box(10f,head/2-11,22f,22f,color,4f)
-        box(13f,head/2-8,16f,16f,white,1.5f)
-        text(c.line.code,14f,0f,14f,head,12f,black)
+        box(0f,0f,w,head,paper)
+        text(c.line.code,14f,0f,14f,head,12f,accent)
         val station=r.transferName.orEmpty()
         if(compact){
-            text(if(r.near)"まもなく "+r.station else station,40f,0f,90f,head,18f,white,true,-1)
+            text(if(r.near)"まもなく "+r.station else station,40f,0f,90f,head,18f,ink,true,-1)
             if(r.near&&r.train.arrival!=null)pair(r.train.arrival-r.train.delayMinutes,r.train.arrival,131f,0f,138f,head,23f,"着")
             else if(t!=null)pair(t.time,t.depart,131f,0f,138f,head,23f,"発")
             else text(c.line.name,131f,0f,138f,head,15f)
@@ -138,7 +123,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             else->station+"駅"
         }
         val span=min(143f,first.length*17f)
-        text(first,40f,0f,span,head,17f,white,true,-1)
+        text(first,40f,0f,span,head,17f,ink,true,-1)
         text(c.line.name,49f+span,0f,207f-span,head,14f,gray,true,-1)
         text(r.changeText,260f,0f,89f,head,17f,tone,true,1)
         if(t==null)text(if(r.offline)"運行情報を再確認中" else "次の便を確認できません",12f,34f,336f,70f,18f,gray)
@@ -146,7 +131,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val desc=if(t.platform.isNotBlank())t.platform+"番線" else t.kind
             text(desc,12f,34f,82f,42f,18f,accent,true,-1)
             pair(t.time,t.depart,96f,33f,152f,43f,28f,"発",!t.delayKnown)
-            text(t.destination(),255f,34f,94f,42f,20f,white,true,1)
+            text(t.destination(),255f,34f,94f,42f,20f,ink,true,1)
             box(12f,76f,336f,1f,rule)
             val missed=r.link.missed
             val later=r.following
@@ -156,16 +141,16 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
                 later!=null->"次発　"+clockPair(later.time,later.depart)+"　"+later.destination()
                 else->""
             }
-            text(hint,12f,78f,336f,23f,15f,if(missed!=null)red else gray,true,-1)
+            text(hint,12f,78f,336f,23f,15f,if(missed!=null)accent else gray,true,-1)
             val where=if(t.validLocation())"乗換先　"+t.loc else ""
             text(where,12f,101f,336f,21f,13f,gray,false,-1)
         }
-        box(0f,126f,w,56f,0xff15212d.toInt())
+        box(0f,126f,w,56f,paper)
         box(0f,126f,w,1f,rule)
         box(180f,132f,1f,44f,rule)
         val platform=r.train.arrivalPlatform
-        text(r.station+(if(platform.isNotEmpty())"　"+platform+"番線" else ""),12f,128f,158f,21f,15f,white,true,-1)
-        text(r.etaLabel,191f,128f,157f,21f,15f,white,true,-1)
+        text(r.station+(if(platform.isNotEmpty())"　"+platform+"番線" else ""),12f,128f,158f,21f,15f,ink,true,-1)
+        text(r.etaLabel,191f,128f,157f,21f,15f,ink,true,-1)
         val a=r.train.arrival
         if(a!=null)pair(a-r.train.delayMinutes,a,12f,149f,157f,29f,21f,"着",!r.train.delayKnown||r.train.estimated)
         else text("到着未確認",12f,149f,157f,29f,15f,gray)
@@ -175,23 +160,20 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
     internal fun ride(r:RideCard,compact:Boolean){
         val c=r.leg
         val t=r.train
-        g.clipPath(Path().apply{addRoundRect(RectF(0f,0f,w,h),12f,12f,Path.Direction.CW)})
-        box(0f,0f,w,h,black)
+        box(0f,0f,w,h,paper)
         if(r.switching){connectionBoard(r,compact);return}
         val head=if(compact)48f else 36f
-        if(!compact)box(0f,0f,w,head,0xff202d3b.toInt())
+        if(!compact)box(0f,0f,w,head,paper)
         val s=if(compact)26f else 23f
-        box(11f,(head-s)/2,s,s,color,4f)
-        box(14f,(head-s)/2+3,s-6,s-6,white,2f)
-        text(c.line.code,15f,0f,s-8,head,13f,black)
+        text(c.line.code,15f,0f,s-8,head,13f,accent)
         val name=if(!compact&&!r.aboard)r.station+"駅" else r.station
-        if(compact)text(name,44f,0f,71f,head,19f,white,true,-1)
+        if(compact)text(name,44f,0f,71f,head,19f,ink,true,-1)
         else{
             val heading=if(r.aboard)c.line.name else name
             val span=min(135f,heading.length*17f)
-            text(heading,42f,0f,span,head,16.5f,white,true,-1)
+            text(heading,42f,0f,span,head,16.5f,ink,true,-1)
             text(if(r.aboard)t.destination() else c.line.name,54f+span,0f,192f-span,head,14f,gray,true,-1)
-            text(r.status,252f,0f,95f,head,17f,if(r.offline||t.delayed)yellow else statusInk,true,1)
+            text(r.status,252f,0f,95f,head,17f,if(r.offline||t.delayed)accent else statusInk,true,1)
         }
         val y=if(compact)0f else head
         val row=48f
@@ -199,20 +181,20 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val right=if(compact)270f else 250f
         val time=r.time
         if(!compact)text(if(r.aboard)r.station else t.kind,left,y,if(t.delayed)82f else 102f,row,
-            if(r.aboard)22f else 19f,if(r.aboard)white else accent,true,-1)
+            if(r.aboard)22f else 19f,if(r.aboard)ink else accent,true,-1)
         val x=if(compact)172f else 150f
         val width=if(compact)75f else 80f
-        if(t.cancelled)text("運休",x-20f,y,width+22f,row,23f,red)
+        if(t.cancelled)text("運休",x-20f,y,width+22f,row,23f,accent)
         else if(time!=null){
             when{
                 t.delayed->text(hm(time-t.delayMinutes)+" →",x-55f,y,52f,row,13f,gray)
                 r.approx->text("≈",x-21f,y,17f,row,17f,gray)
                 else->status(x-13f,y+row/2,6.6f,t)
             }
-            text(hm(time),x,y,width,row,if(compact)26f else 29f,if(t.delayed)yellow else white)
+            text(hm(time),x,y,width,row,if(compact)26f else 29f,if(t.delayed)accent else ink)
             text(r.suffix,x+width+4f,y+4f,15f,row,15f,gray)
         }else text("乗車中",x-24f,y,width+34f,row,18f,statusInk)
-        text(r.action,right,y,w-right-12f,row,if(compact)17f else 21f,if(r.aboard)statusInk else white,true,1)
+        text(r.action,right,y,w-right-12f,row,if(compact)17f else 21f,if(r.aboard)statusInk else ink,true,1)
         if(compact)return
         r.track?.let{
             box(12f,84f,w-24f,1f,rule)
@@ -220,7 +202,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         }
         if(!r.showFooter)return
         val top=h-54f
-        box(0f,top,w,54f,0xff15212d.toInt())
+        box(0f,top,w,54f,paper)
         box(0f,top,w,1f,rule)
         val n=r.next
         if(n!=null){
@@ -236,7 +218,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val x2=if(a==null)12f else 124f
             if(a!=null)pair(a-t.delayMinutes,a,12f,top+22f,106f,28f,16f,"着",t.estimated||!t.delayKnown)
             if(next!=null)text(hm(next.depart)+"発",x2,top+22f,bound-x2-12f,28f,19f,
-                if(tight||next.delayed)yellow else white,true,-1)
+                if(tight||next.delayed)accent else ink,true,-1)
             else text("接続未確認",x2,top+22f,bound-x2-12f,28f,15f,gray,true,-1)
             if(!r.showFinal)return
             box(bound,top+9f,1f,36f,rule)
@@ -245,48 +227,45 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val changed=r.originalEta!=null&&r.originalEta!=eta
         val label=if(r.estimated)"到着見込" else "到着"
         if(n==null){
-            text(r.etaLabel,12f,top,118f,54f,19f,white,true,-1)
+            text(r.etaLabel,12f,top,118f,54f,19f,ink,true,-1)
             if(changed)text(hm(r.originalEta!!)+" →",133f,top,86f,54f,16f,gray,true,1)
-            text((if(r.estimated)"≈ " else "")+hm(eta)+"着",222f,top,125f,54f,24f,if(changed)yellow else white,true,1)
+            text((if(r.estimated)"≈ " else "")+hm(eta)+"着",222f,top,125f,54f,24f,if(changed)accent else ink,true,1)
         }else{
-            text(r.etaLabel,223f,top+3f,67f,21f,14f,white,true,-1)
+            text(r.etaLabel,223f,top+3f,67f,21f,14f,ink,true,-1)
             text(label,291f,top+3f,56f,21f,12f,gray,true,1)
             if(changed)text(hm(r.originalEta!!)+" →",223f,top+22f,57f,28f,13f,gray,true,-1)
             text(hm(eta),if(changed)284f else 223f,top+22f,if(changed)63f else 124f,28f,21f,
-                if(changed)yellow else white,true,if(changed)1 else -1)
+                if(changed)accent else ink,true,if(changed)1 else -1)
         }
     }
     internal fun morning(r:MorningReport,compact:Boolean){
         val c=r.plan.first
         val tone=when{
-            r.risk->red
+            r.risk->accent
             r.kind in listOf("normal","recovery")->statusInk
             r.kind=="missing"->gray
-            else->yellow
+            else->accent
         }
-        g.clipPath(Path().apply{addRoundRect(RectF(0f,0f,w,h),12f,12f,Path.Direction.CW)})
-        box(0f,0f,w,h,black)
+        box(0f,0f,w,h,paper)
         val head=if(compact)48f else 34f
-        box(0f,0f,w,head,0xff202d3b.toInt())
-        box(10f,head/2-11f,22f,22f,color,4f)
-        box(13f,head/2-8f,16f,16f,white,2f)
-        text(c.line.code,14f,0f,14f,head,12f,black)
+        box(0f,0f,w,head,paper)
+        text(c.line.code,14f,0f,14f,head,12f,accent)
         if(compact){
-            text(c.station,40f,0f,66f,head,17f,white,true,-1)
+            text(c.station,40f,0f,66f,head,17f,ink,true,-1)
             text(r.heading,113f,0f,235f,head,19f,tone,true,1)
             return
         }
-        text(c.station+"駅　"+c.line.name,40f,0f,214f,head,15f,white,true,-1)
+        text(c.station+"駅　"+c.line.name,40f,0f,214f,head,15f,ink,true,-1)
         text(if(r.projected)"先行便から試算" else r.trend,258f,0f,90f,head,12f,tone,true,1)
         text(r.heading,12f,35f,336f,34f,21f,tone,true,-1)
         if(r.better!=null){
-            text(r.better,12f,73f,336f,39f,21f,white,true,-1)
-            box(0f,119f,w,h-119f,0xff15212d.toInt())
+            text(r.better,12f,73f,336f,39f,21f,ink,true,-1)
+            box(0f,119f,w,h-119f,paper)
             val label=if(r.data.has("arrival"))"いつも通りなら　"+r.target+" "+hm(r.data.getInt("arrival"))+" 着見込み" else r.summary
             text(label,12f,120f,336f,45f,16f,gray,true,-1)
             return
         }
-        text(r.delayText,12f,69f,209f,22f,15f,white,true,-1)
+        text(r.delayText,12f,69f,209f,22f,15f,ink,true,-1)
         text(r.detail,12f,91f,209f,20f,13f,gray,true,-1)
         val v=r.values
         if(v.size>1){
@@ -294,13 +273,13 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val step=105f/v.size
             v.indices.forEach{
                 val height=max(2f,24f*v[it]/high)
-                box(237f+it*step,97f-height,step-4f,height,if(v[it]>0)tone else gray,1f)
+                box(237f+it*step,97f-height,step-4f,height,if(v[it]>0)tone else gray)
             }
             text("直近 "+v.size+" 本の遅れ",237f,98f,105f,16f,11f,gray,false)
         }
         if(r.data.has("arrival")){
-            box(0f,116f,w,h-116f,0xff15212d.toInt())
-            text(r.summary,12f,117f,336f,28f,15f,white,true,-1)
+            box(0f,116f,w,h-116f,paper)
+            text(r.summary,12f,117f,336f,28f,15f,ink,true,-1)
 
         }
     }
@@ -310,21 +289,11 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val c=config
         val head=if(notice)39*u else min(h*.29f,43*u)
         val pad=13*u
-        val rect=RectF(.5f*u,.5f*u,w-.5f*u,h-.5f*u)
-        val rad=13*u
-        g.clipPath(Path().apply{addRoundRect(rect,rad,rad,Path.Direction.CW)})
         val alpha=opacity.coerceIn(35,100)*255/100
-        val fill=Paint().apply{
-            shader=LinearGradient(0f,0f,0f,head,0xff303c4a.toInt(),0xff1e2835.toInt(),Shader.TileMode.CLAMP)
-            this.alpha=alpha
-        }
-        g.drawRect(0f,0f,w,head,fill)
-        box(0f,head,w,h-head,Color.argb(alpha,7,12,18))
-        stroke(0xff495968.toInt(),u*1.65f)
-        g.drawRoundRect(rect,rad,rad,paint)
-        box(0f,head-u,w,u,0xff4c5a6b.toInt())
+        box(0f,0f,w,h,Color.argb(alpha,255,255,255))
+        box(0f,head-u,w,u,rule)
         if(c==null){
-            text("Train Analyzer",pad,0f,w-2*pad,head,17*u,white,true,-1)
+            text("Train Analyzer",pad,0f,w-2*pad,head,17*u,ink,true,-1)
             text("タップして駅・路線・方面を設定",pad,head,w-2*pad,h-head,18*u)
             return
         }
@@ -339,17 +308,15 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val lx=bx+badge+6*u
         val end=w-2*button
         val dw=direction.length*fs*.85f
-        text(station,pad,0f,sw,head,fs,white,true,-1)
-        box(bx-10*u,head*.29f,u,head*.42f,0xff697483.toInt())
-        box(bx,(head-badge)/2,badge,badge,color,4.5f*u)
-        box(bx+2.4f*u,(head-badge)/2+2.4f*u,badge-4.8f*u,badge-4.8f*u,white,2.5f*u)
-        text(c.line.code,bx+4*u,0f,badge-8*u,head,badge*.56f,black)
-        text(c.line.name,lx,0f,end-lx-dw-5*u,head,fs*.89f,white,true,-1)
-        text(direction,end-dw,0f,dw,head,fs*.85f,0xffdbe5ef.toInt(),true,1)
+        text(station,pad,0f,sw,head,fs,ink,true,-1)
+        box(bx-10*u,head*.29f,u,head*.42f,rule)
+        text(c.line.code,bx+4*u,0f,badge-8*u,head,badge*.56f,accent)
+        text(c.line.name,lx,0f,end-lx-dw-5*u,head,fs*.89f,ink,true,-1)
+        text(direction,end-dw,0f,dw,head,fs*.85f,gray,true,1)
         if(!notice)refresh(w-button,head/2,min(head*.2f,7.7f*u))
         if(data.trains.isEmpty()){
             text(when{busy->"更新中…";data.error.isNotEmpty()->data.error;else->"条件に合う列車がありません"},
-                pad,head,w-pad*2,h-head,16*u,if(data.failed)yellow else white)
+                pad,head,w-pad*2,h-head,16*u,if(data.failed)accent else ink)
             return
         }
         val rows=if(approach&&!notice)listOf(data.trains.first()) else data.trains
@@ -376,7 +343,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
                 val location=if(valid)t.loc else "位置未確認"
                 val pos=if(c.clockMode!=0&&t.delayed)
                     location+"　"+departureLabel(t,c.clockMode,c.walk,c.ready,now) else location
-                box(pad,y+main+sub*.27f,3*f,sub*.46f,if(valid)color else rule,1*f)
+                box(pad,y+main+sub*.27f,3*f,sub*.46f,if(valid)accent else rule)
                 text(pos,pad+8*f,y+main, (if(c.to==null)w-pad else right-10*f)-pad-8*f,
                     sub,min(13*f,sub*.83f),if(valid)statusInk else gray,false,-1)
             }
@@ -384,7 +351,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val leftEnd=if(changed)w*.25f else tx-gap-23*f
             text(t.kind,pad,y,leftEnd-pad,main,18.5f*scale,accent,true,-1)
             when{
-                t.cancelled->text("運休",tx,y,timeWidth,main,20*scale,red)
+                t.cancelled->text("運休",tx,y,timeWidth,main,20*scale,accent)
                 t.delayed->{
                     text(hm(t.time),leftEnd+4*f,y,tx-leftEnd-28*f,main,15.5f*scale,gray,false,1)
                     text("→",tx-19*f,y,14*f,main,16*f,gray,false)
@@ -394,7 +361,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val display=if(notice||approach)0 else c.clockMode
             val label=if(t.delayed)hm(t.depart) else departureLabel(t,display,c.walk,c.ready,now)
             if(!t.cancelled)text(label,tx,y,timeWidth,main,if(display==0||t.delayed)30*scale else 22*scale,
-                when{t.delayed||t.subMinute->yellow;t.onTime->white;else->0xffc1cdd9.toInt()})
+                when{t.delayed||t.subMinute->accent;t.onTime->ink;else->gray})
             val arrival=c.to!=null && t.arrival!=null&&!t.cancelled
             val destHeight=if(locations)main else if(arrival)rh*.63f else rh
             val dest=t.end.removeSuffix(" 行")
@@ -402,8 +369,8 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
             val dw=w-pad-right
             val size=min(20.3f*scale,dw/(dest.length+if(suffix).88f else 0f))
             val small=if(suffix)size*.88f else 0f
-            text(dest,right,y,dw-small,destHeight,size,white,true,1)
-            if(suffix)text("行",w-pad-size*.68f,y+size*.1f,size*.68f,destHeight,size*.68f,0xffd7e0ea.toInt())
+            text(dest,right,y,dw-small,destHeight,size,ink,true,1)
+            if(suffix)text("行",w-pad-size*.68f,y+size*.1f,size*.68f,destHeight,size*.68f,gray)
             if(arrival)text(c.line.stops[c.to!!]+(if(t.estimated)" ≈ " else " ")+hm(t.arrival!!)+" 着",
                 right-(if(locations)8 else 15)*f,y+destHeight,w-pad-right+(if(locations)8 else 15)*f,rh*.31f,12*f,gray,false,1)
         }
@@ -434,7 +401,7 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
         val sx=if(shown.size==1)w*.5f else w*.11f
         val f=min(rh/42,w/360)
         if(shown.size>1)box(sx,cy-f,w*.78f,2*f,gray)
-        if(!near)box(sx,cy-1.6f*f,step,3.2f*f,color)
+        if(!near)box(sx,cy-1.6f*f,step,3.2f*f,accent)
         shown.forEachIndexed {i,name->
             val x=sx+i*step
             val last=i==shown.lastIndex
@@ -446,16 +413,15 @@ class BoardPainter(private val bitmap:Bitmap,private val config:Config?,private 
                 paint.style=Paint.Style.FILL
             }
             if(name!="…"){
-                g.drawCircle(x,cy,5.5f*f,paint.apply{color=white})
-                g.drawCircle(x,cy,3.5f*f,paint.apply{color=if(last)0xffed3b46.toInt() else black})
+                g.drawCircle(x,cy,5.5f*f,paint.apply{color=ink})
+                g.drawCircle(x,cy,3.5f*f,paint.apply{color=if(last)accent else paper})
             }
-            if(last)box(x-w*.084f,y+rh*.51f,w*.168f,rh*.38f,0xffd33140.toInt(),3*f)
-            text(name,x-w*.078f,y+rh*.51f,w*.156f,rh*.38f,13.5f*f)
+            text(name,x-w*.078f,y+rh*.51f,w*.156f,rh*.38f,13.5f*f,if(last)accent else ink)
         }
         val x=sx+if(near)0f else step*.5f
-        box(x-16*f,cy-10*f,32*f,17*f,white,4*f)
-        for(i in 0..3)box(x+(i*7-13)*f,cy-7*f,5.5f*f,7*f,0xff1d2b37.toInt())
-        box(x-16*f,cy+f,32*f,3.5f*f,color)
+        box(x-16*f,cy-10*f,32*f,17*f,ink)
+        for(i in 0..3)box(x+(i*7-13)*f,cy-7*f,5.5f*f,7*f,paper)
+        box(x-16*f,cy+f,32*f,3.5f*f,accent)
         for(d in listOf(-10,10))g.drawCircle(x+d*f,cy+7*f,2.5f*f,paint.apply{color=gray})
     }
 }

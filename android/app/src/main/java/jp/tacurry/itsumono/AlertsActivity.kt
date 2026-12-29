@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -17,10 +16,10 @@ class AlertsActivity:BoardActivity(){
     private var current="main"
     private var requested:(()->Unit)?=null
     private val white get()=mainText
-    private val yellow get()=if(mainText==Color.WHITE)0xffffd566.toInt() else 0xff924900.toInt()
-    private val grey get()=surface
+    private val emphasis get()=accent
     private fun LinearLayout.tile():LinearLayout{
-        val v=stack().apply{background=panel(grey,14);setPadding(dp(14),dp(13),dp(14),dp(14))}
+        if(childCount>0)divider()
+        val v=stack().apply{setPadding(0,dp(16),0,dp(6))}
         addView(v,-1,-2);gap()
         return v
     }
@@ -139,9 +138,9 @@ class AlertsActivity:BoardActivity(){
                 if(source!=null)create(source) else sources()
             }
         }
-        choice(AlertKind.MORNING,"朝の見守り","遅れが広がり、早めに出たほうがいいときに通知")
+        choice(AlertKind.MORNING,"朝の見守り","遅れが広がり、早めの出発が必要なときに通知")
         choice(AlertKind.LEAVE,"家を出る時間","乗りたい電車に合わせて出発前に通知")
-        choice(AlertKind.BOARD,"いつもの発車標","決めた時刻に次の電車を表示")
+        choice(AlertKind.BOARD,"発車時刻","決めた時刻に次の電車を表示")
     }
     private fun create(p:AlertPlan){
         editor(if(requestedKind==AlertKind.MORNING)p.copy(type=requestedKind,time=(p.morning.leave+1380)%1440,duration=70,morning=p.morning.copy(sensitivity=if(p.route)2 else 1)) else p.copy(type=requestedKind))
@@ -164,11 +163,11 @@ class AlertsActivity:BoardActivity(){
             }
         }
         if(all.isEmpty()){
-            body.addView(label("何を知らせますか？",18,mainText,true))
+            body.addView(label("通知の種類",18,mainText,true))
             body.gap()
             notificationChoices(body)
         }else{
-            body.wide("＋  通知を追加",true){purpose()}
+            body.wide("通知を追加",true){purpose()}
             body.gap()
         }
         for(original in all){
@@ -200,7 +199,7 @@ class AlertsActivity:BoardActivity(){
             tile.addView(label(range,26,if(p.enabled&&!paused)mainText else muted,true))
             tile.addView(label(p.type.label+"　"+p.dayLabel+if(p.skip)"（祝日を除く）" else ""))
             if(p.legs.size>1)tile.addView(label(p.legs.joinToString(" › "){it.line.code},13))
-            if(paused)tile.addView(label(LocalDate.ofEpochDay(p.pauseThrough).toString()+" まで休止",13,yellow))
+            if(paused)tile.addView(label(LocalDate.ofEpochDay(p.pauseThrough).toString()+" まで休止",13,emphasis))
             if(p.type==AlertKind.MORNING){
                 val w=p.morning
                 tile.addView(label(hm(w.leave)+" 出発"+if(w.deadline<0)"" else "　"+p.legs.last().destination()+" "+hm(w.deadline)+" まで",15,mainText,true))
@@ -329,8 +328,7 @@ class AlertsActivity:BoardActivity(){
             b.setPadding(0,0,0,0)
             fun display(){
                 val checked=day in days
-                b.background=panel(if(checked)accent else secondary,7)
-                b.setTextColor(if(checked)onAccent else muted);b.isSelected=checked
+                markDay(b,checked)
             }
             b.setOnClickListener{if(!days.add(day))days.remove(day);display()}
             display();if(i>0)week.gap(4);week.fill(b)
@@ -411,7 +409,7 @@ class AlertsActivity:BoardActivity(){
         val margins=listOf(0,1,2,3,5,10)
         val margin=leave.select("駅での余裕",margins.map{it.toString()+"分"},margins.indexOf(p.margin))
         val allow=leave.check("遅れを考慮して出発を遅らせる",p.allowDelay)
-        leave.addView(label("遅れが回復すると予定より早く発車する場合があります。",12,yellow))
+        leave.addView(label("遅れが回復すると予定より早く発車する場合があります。",12,emphasis))
         condition.addView(leave)
         val regular=stack()
         condition.addView(regular)
@@ -526,7 +524,7 @@ class AlertsActivity:BoardActivity(){
         val status=body.tile()
         val ok=RailNotice.enabled(this)
         status.caption("端末の設定")
-        status.addView(label(if(ok)"●　通知はオンです" else "通知がオフです",17,if(ok)white else yellow,true))
+        status.addView(label(if(ok)"通知はオンです" else "通知がオフです",17,if(ok)white else emphasis,true))
         val db=AlertStore.prefs(this)
         val last=db.getLong("lastPost",0)
         val receipt=db.getLong("received",0)

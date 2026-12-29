@@ -13,15 +13,20 @@ import kotlin.concurrent.thread
 
 /** Used from the ongoing notification, the timetable, and saved journeys. */
 internal class RidePicker(private val a:MainActivity){
+    private val day=a.lightSurface()
+    private val paper=if(day)Color.WHITE else 0xff111923.toInt()
+    private val ink=if(day)0xff142438.toInt() else Color.WHITE
+    private val muted=if(day)0xff506074.toInt() else 0xffafbecf.toInt()
+    private val blue=if(day)0xff105bc5.toInt() else 0xff90bbff.toInt()
     private fun dp(n:Int)=(a.resources.displayMetrics.density*n).toInt()
     private fun column()=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
     private fun label(value:String,size:Int=15)=TextView(a).apply{
-        text=value;textSize=size.toFloat();setTextColor(0xffe8edf4.toInt())
+        text=value;textSize=size.toFloat();setTextColor(ink)
         setPadding(dp(14),dp(8),dp(14),dp(8))
     }
     private fun button(value:String,click:()->Unit)=Button(a).apply{
         text=value;isAllCaps=false;textSize=14f;minHeight=dp(46)
-        setTextColor(0xffaad0ff.toInt());setBackgroundColor(0xff222c39.toInt());setOnClickListener{click()}
+        setTextColor(blue);stateListAnimator=null;elevation=0f;setBackgroundColor(Color.TRANSPARENT);setOnClickListener{click()}
     }
     private fun toast(s:String)=Toast.makeText(a,s,Toast.LENGTH_SHORT).show()
     fun active(pos:Int?=null){
@@ -87,7 +92,7 @@ internal class RidePicker(private val a:MainActivity){
         val f=saved?.getJSONObject("frame")
         var pos=start.coerceIn(plan.legs.indices)
         var clock=time
-        val main=column().apply{setBackgroundColor(0xff121921.toInt())}
+        val main=column().apply{setBackgroundColor(paper)}
         val tabs=LinearLayout(a)
         val list=column()
         val scroll=ScrollView(a).apply{addView(list)}
@@ -156,17 +161,17 @@ internal class RidePicker(private val a:MainActivity){
             for((t,raw)in choices){
                 val past=t.depart<current||raw.optBoolean("leftStation")
                 if(!divided&&!past){
-                    list.addView(label("現在　"+hm(current),12).apply{setTextColor(0xffa6cbff.toInt())})
+                    list.addView(label("現在　"+hm(current),12).apply{setTextColor(blue)})
                     divided=true
                 }
                 val marked=t.key==confirmed?.key
                 val highlight=marked||t.key==preferred?.key||t.key==suggestion?.key
-                val row=column().apply{setBackgroundColor(if(highlight)0xff223b59.toInt() else if(past)0xff171e26.toInt() else 0xff0b0f14.toInt())}
+                val row=column().apply{setBackgroundColor(paper)}
                 val prefix=when{marked->"乗車済　";t.key==suggestion?.key->"候補　";else->""}
                 val mainTime=clockPair(t.time,t.depart)
                 val heading=label(prefix+mainTime+"　"+t.destination(),18).apply{
                     typeface=Typeface.DEFAULT_BOLD
-                    setTextColor(if(t.depart!=t.time)0xffffda66.toInt() else if(past&&!highlight)0xffcad1db.toInt() else Color.WHITE)
+                    setTextColor(when{highlight||t.depart!=t.time->blue;past->muted;else->ink})
                 }
                 row.addView(heading)
                 val detail=buildList{
@@ -178,7 +183,7 @@ internal class RidePicker(private val a:MainActivity){
                 val log=raw.optJSONArray("log")?.objects().orEmpty()
                 if(log.isNotEmpty()){
                     val more=label("位置・遅れの履歴　›",12)
-                    more.setTextColor(0xffa6cbff.toInt())
+                    more.setTextColor(blue)
                     more.setOnClickListener{
                         val lines=log.asReversed().map{x->hm(minute(x.getLong("at")))+"　"+x.optString("loc")+"　"+
                             when(val d=x.optInt("delay",-1)){-1->"未確認";0->"定刻";else->d.toString()+"分遅れ"}}

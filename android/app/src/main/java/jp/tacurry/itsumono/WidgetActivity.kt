@@ -4,7 +4,6 @@ import android.app.*
 import android.appwidget.AppWidgetManager
 import android.content.*
 import android.graphics.*
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
 import android.text.InputType
@@ -67,7 +66,7 @@ class WidgetActivity:BoardActivity(){
     }
     private fun boardImage()=ImageView(this).apply{
         adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER
-        maxHeight=dp(160);setBackgroundColor(secondary)
+        maxHeight=dp(160);setBackgroundColor(surface)
     }
     private fun preview(view:ImageView,c:Config,d:Result?,opacity:Int,id:Int=0){
         val now=System.currentTimeMillis()
@@ -84,7 +83,7 @@ class WidgetActivity:BoardActivity(){
     private fun add(){
         val templates=runCatching{JSONArray(AlertStore.prefs(this).getString("templates","[]")).strings().mapNotNull{Profile.decode(it)}}.getOrDefault(emptyList())
         val choices=mutableListOf("駅名から選ぶ")
-        choices+=RouteChoices.favorites.map{"★　"+it+"駅"}
+        choices+=RouteChoices.favorites.map{"お気に入り　"+it+"駅"}
         choices+=templates.map{"復元　"+it.label.ifBlank{autoTitle(it.main)}}
         if(choices.size==1){editor(0,null);return}
         AlertDialog.Builder(this).setTitle("ウィジェットを追加").setItems(choices.toTypedArray()){_,i->
@@ -100,22 +99,23 @@ class WidgetActivity:BoardActivity(){
     private fun listBoards(){
         editing=false;listeners.clear()
         val body=page("ウィジェット","widgets")
-        action("＋","ウィジェットを追加"){add()}
-        action("?","使い方"){
+        if(Boards.ids(this).isNotEmpty())action("追加","ウィジェットを追加"){add()}
+        action("使い方","使い方"){
             AlertDialog.Builder(this).setTitle("発車標の操作")
                 .setMessage("列車をタップ　時刻表・接近案内を切替\n駅名をタップ　アプリを開く\n右上の矢印　更新\n\n自動切替は位置を確認できた便で発車5分前から有効です。")
                 .setPositiveButton("閉じる",null).show()
         }
         val ids=Boards.ids(this)
         if(ids.isEmpty()){
-            body.gap(64)
-            body.addView(button("＋  ホーム画面に追加",true){add()},-1,-2)
+            body.gap(8)
+            body.addView(button("ホーム画面に追加",true){add()},-1,-2)
         }
         for(id in ids){
             val p=Boards.profile(this,id)
             val c=p?.active(System.currentTimeMillis())
             if(c==null){body.addView(button("駅を設定する"){editor(id,null)},-1,-2);continue}
             val title=p.customName()?:autoTitle(c)
+            if(body.childCount>0)body.divider()
             val header=row()
             header.fill(label(title,17,mainText,true))
             val more=button("⋮"){}.apply{background=null;textSize=22f;contentDescription=title+"のメニュー"}
@@ -144,11 +144,11 @@ class WidgetActivity:BoardActivity(){
                 val live=d?.trains?.count{it.delayKnown}?:0
                 val state=when{
                     d==null->Triple("○",muted,"データ未取得です。更新をタップしてください。")
-                    d.failed->Triple("!",0xffef6666.toInt(),"最新情報を取得できません。前回の時刻表があれば表示します。")
-                    d.fallback->Triple("◷",0xffd49a28.toInt(),"区間データによる表示です。一部の便が含まれない場合があります。")
+                    d.failed->Triple("!",accent,"最新情報を取得できません。前回の時刻表があれば表示します。")
+                    d.fallback->Triple("◷",accent,"区間データによる表示です。一部の便が含まれない場合があります。")
                     live==0->Triple("○",muted,"時刻表のみ。遅れは未確認です。")
-                    live<d.trains.size->Triple("◷",0xffd49a28.toInt(),"一部の列車の遅れを確認できました。")
-                    else->Triple("●",0xff36ac73.toInt(),"最新の運行情報を取得しました。")
+                    live<d.trains.size->Triple("◷",accent,"一部の列車の遅れを確認できました。")
+                    else->Triple("●",accent,"最新の運行情報を取得しました。")
                 }
                 status.text=state.first;status.setTextColor(state.second);status.contentDescription=state.third
                 status.setOnClickListener{AlertDialog.Builder(this).setTitle("データの状態").setMessage(state.third).setPositiveButton("閉じる",null).show()}
@@ -241,7 +241,7 @@ class WidgetActivity:BoardActivity(){
         "月火水木金土日".forEachIndexed { i,ch->
             val day=i+1
             val b=button(ch.toString()){ }
-            fun show(){b.setTextColor(if(day in days)onAccent else muted);b.background=panel(if(day in days)accent else secondary,7)}
+            fun show(){markDay(b,day in days)}
             b.setPadding(0,0,0,0)
             b.setOnClickListener {if(!days.add(day))days.remove(day);show()}
             show()

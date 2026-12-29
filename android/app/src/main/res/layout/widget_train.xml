@@ -2,7 +2,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent">
     <TextView android:id="@+id/loading" android:layout_width="match_parent"
         android:layout_height="match_parent" android:gravity="center"
-        android:textColor="#FFFFFF" android:background="@drawable/widget_bg" android:text="Train Analyzer" />
+        android:textColor="#142438" android:background="@drawable/widget_bg" android:text="Train Analyzer" />
     <ImageView android:id="@+id/board" android:layout_height="match_parent"
         android:layout_width="match_parent" android:scaleType="fitXY" android:contentDescription="表示を切り替え"/>
     <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent">

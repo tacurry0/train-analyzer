@@ -1,22 +1,25 @@
 <resources>
-    <color name="navy">#121316</color>
-    <color name="accent">#89BAFF</color>
     <color name="logo_background">#04121F</color>
-    <style name="TrainTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">@color/navy</item>
-        <item name="android:navigationBarColor">@color/navy</item>
-        <item name="android:windowBackground">@color/navy</item>
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:colorBackground">@color/navy</item>
-        <item name="android:textColorPrimary">#F6F8FB</item>
-        <item name="android:textColorSecondary">#C1C2C7</item>
+    <style name="TrainTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#105BC5</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:textColorPrimary">#142438</item>
+        <item name="android:textColorSecondary">#506074</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
     </style>
-    <style name="TrainLight" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#145BBD</item>
-        <item name="android:windowBackground">#F3F5F8</item>
-        <item name="android:statusBarColor">#F3F5F8</item>
-        <item name="android:windowLightStatusBar">true</item>
+    <style name="TrainDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#90BBFF</item>
+        <item name="android:windowBackground">#111923</item>
+        <item name="android:colorBackground">#111923</item>
+        <item name="android:textColorPrimary">#F3F6FA</item>
+        <item name="android:textColorSecondary">#AFBECF</item>
+        <item name="android:statusBarColor">#111923</item>
+        <item name="android:navigationBarColor">#111923</item>
         <item name="android:fontFamily">sans-serif</item>
     </style>
 </resources>
