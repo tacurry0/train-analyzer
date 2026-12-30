@@ -2,7 +2,7 @@ export default {
  async fetch(req,env,ctx){
   const path=new URL(req.url).pathname;
   if(path==='/api/v1/journey/evaluate')return journey(req,env);
-  if(path==='/api/capabilities')return Response.json({version:4,release:'4.3',candidateRows:env.JOURNEY_COMPARISON==='off'?0:2,journey:env.JOURNEY_COMPARISON==='off'?0:1,commute:1,ride:1,history:180,nearby:true,widget:true,station:true,train:true,android:androidReady(env)},{headers:{'Cache-Control':'no-store'}});
+  if(path==='/api/capabilities')return Response.json({version:4,release:'4.3.1',candidateRows:env.JOURNEY_COMPARISON==='off'?0:2,journey:env.JOURNEY_COMPARISON==='off'?0:1,commute:1,ride:1,history:180,nearby:true,widget:true,station:true,train:true,android:androidReady(env)},{headers:{'Cache-Control':'no-store'}});
   if(path==='/api/android/config'&&req.method==='GET')return androidConfig(req,env);
   if(path==='/api/android/alerts'&&['POST','DELETE'].includes(req.method))return androidAlerts(req,env);
   if(path==='/api/station')return stationBoard(req,env);

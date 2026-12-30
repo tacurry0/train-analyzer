@@ -1,5 +1,21 @@
 import {connections} from './connection.js';
 import {service} from './jc-data.js';
+// Symbols keep the line colour. Text also needs contrast on the dark sign.
+export function railColor(line){
+ return /^#[0-9a-f]{6}$/i.test(line?.color)?line.color:'#99aabd';
+}
+export function railText(line){
+ const rgb=railColor(line).slice(1).match(/../g).map(channel=>parseInt(channel,16));
+ const luma=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+ const mix=luma>=154 ? .24 : Math.max(.24,(154-luma)/(255-luma));
+ return 'rgb('+rgb.map(v=>Math.round(v+(255-v)*mix)).join(',')+')';
+}
+// Only used when the scheduled and displayed departure minute match.
+export function departureSignal(t){
+ if(!Number.isInteger(t.delay)||t.delay!==0)return 'unknown';
+ return t.seconds>0?'slight':'checked';
+}
+
 export function atStation(graph,key){
  const result=new Map();
  for(const {line,i} of graph.stations.get(key)?.members||[]){

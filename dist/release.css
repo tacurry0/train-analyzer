@@ -1,5 +1,5 @@
 /* The station and itinerary use the same reading order and column positions. */
-.summary { margin-top:15px }
+.summary { margin-top:9px }
 .atBoard .summary { display:none }
 .summary .heading { gap:10px; justify-content:space-between; flex-wrap:wrap }
 #trip { color:var(--ink); font-weight:700; font-size:1.36rem; line-height:1.3; min-height:36px; gap:.45em; text-align:left; justify-content:start }
@@ -9,8 +9,11 @@
 .eta { font-size:1.27rem; font-weight:700; letter-spacing:-.025em }
 #arrivalHero .eta { font-size:1.75rem }
 .unit { font-size:.82rem; font-weight:500 }
-.was,.flow,.timediff,.timing small,.timeArrow { color:var(--sub); font-size:.81rem; font-weight:400 }
-.revised .eta,.adjusted b,.delayed time,.delayed b,.sample { color:var(--action) }
+.was,.flow { color:var(--sub); font-size:.81rem; font-weight:400 }
+/* Use a darker amber for revised times on a light surface. */
+:root { --delay:#905000 }
+:root[data-theme=dark] { --delay:#ffdc56 }
+.revised .eta { color:var(--delay) }
 .chooser,.timeReview { display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap; font-size:.87rem }
 .tripSummary { font-size:.8rem; color:var(--sub) }
 .chooser button,.timeReview button { min-height:38px }
@@ -21,7 +24,7 @@
 #choices small { color:var(--sub) }
 #choices .choiceSummary { flex-basis:65%; text-align:left }
 .rowhead,.modes { display:flex; align-items:center }
-.rowhead { margin-top:5px; border-bottom:1px solid var(--line); gap:5px; flex-wrap:wrap }
+.rowhead { margin-top:0; border-bottom:1px solid var(--line); gap:5px; flex-wrap:wrap }
 .modes { gap:1.35rem; margin-right:auto }
 .modes button { position:relative; color:var(--sub); font-weight:500; min-height:45px; font-size:.96rem }
 .modes [aria-pressed=true] { color:var(--action); font-weight:700 }
@@ -33,117 +36,187 @@
 #refresh { color:var(--sub); justify-content:flex-end; min-width:36px }
 #refresh svg { height:20px; width:20px }
 #shrink { font-size:.85rem }
-#legs { margin-block:10px 14px }
-.stationList { padding-top:3px }
-.stationBoard+.stationBoard { margin-top:22px }
-.sighead,.bandButton,.chip { display:flex; align-items:center; text-align:left; color:var(--ink); gap:9px; min-width:0 }
-.sighead,.bandButton { width:100%; justify-content:flex-start; min-height:44px; padding:8px 0; border-bottom:1px solid var(--rule); font-size:.95rem; font-weight:700 }
+/* A sign has its own palette, independent of the light/dark app preference. */
+.departureSign {
+  --paper:#05080b;
+  --soft:#253443;
+  --ink:#fafbfd;
+  --sub:#c4cdd6;
+  --rule:#75808c;
+  --line:#39414a;
+  --action:#c5ddff;
+  --head:#272e36;
+  --delay:#ffdc56;
+  --rail:#99aabd;
+  --rail-text:#d6e2ed;
+  background:var(--paper);
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+#legs { margin-block:8px 14px }
+#legs>.departureSign { container-type:inline-size }
+.stationBoard+.stationBoard { margin-top:15px }
+.sighead,.bandButton,.chip { display:flex; align-items:center; text-align:left; color:var(--ink); gap:8px; min-width:0 }
+.sighead,.bandButton {
+  width:100%; min-height:44px; padding:7px 11px; justify-content:flex-start;
+  background:var(--head); border-bottom:1px solid var(--rule);
+  font-size:.96rem; font-weight:700;
+}
 .chip { font-weight:700 }
-.linecode,.emblem { display:inline-block; flex:none; color:var(--action); font-weight:750; font-size:1em; min-width:1.42em; line-height:1.2; text-align:center; letter-spacing:-.025em }
-.linetitle,.sighead .desc { min-width:0; overflow-wrap:anywhere; text-wrap:balance }
-.desc,.toward { margin-left:auto; color:var(--sub); text-align:right; font-size:.87em; font-weight:500; line-height:1.35 }
-.caret,.scheduleArrow { color:var(--sub) }
-.caret { font-size:1.2em; line-height:1 }
-.lcdrun,.ride { width:100%; position:relative; display:grid; grid-template-columns:26% 31% minmax(0,1fr); gap:0; align-items:center; min-height:59px; padding:7px 0 7px 12px; text-align:left; color:var(--ink); font-size:1rem; border-bottom:1px solid var(--line); font-weight:500 }
-.ride { min-height:55px; grid-template-columns:27% 37% minmax(0,1fr); padding-left:3px }
-.compact .lcdrun { min-height:54px; padding-block:5px }
-.lcdrun[aria-pressed=true]::before { content:""; position:absolute; inset:9px auto 9px 0; width:3px; background:var(--action) }
-.lcdrun[aria-pressed=true] .leaving b { color:var(--action) }
+.emblem { color:var(--action); flex:none; text-align:center; min-width:1.4em }
+.departureSign :is(.emblem,.linecode) {
+  display:grid; place-items:center; flex:none; width:26px; height:26px; min-width:0;
+  color:#10151c; background:#fff; border:3px solid var(--rail);
+  font:700 13px/1 Roboto,Arial,sans-serif; letter-spacing:-.025em;
+}
+.linetitle,.sighead .desc,.toward { min-width:0; overflow-wrap:anywhere; text-wrap:balance }
+.desc,.toward { margin-left:auto; text-align:right; font-size:.91em; font-weight:600; line-height:1.35 }
+.scheduleArrow { color:var(--sub); margin-inline:1px 2px }
+.lcdrun,.ride {
+  display:grid; position:relative; align-items:center; width:100%; min-height:59px;
+  grid-template-columns:minmax(0,34%) minmax(0,28%) minmax(0,38%);
+  padding:7px 12px 7px 21px; gap:0; text-align:left; color:var(--ink); font-size:1rem;
+}
+.lcdrun+.lcdrun,.ride+.ride { border-top:1px solid var(--line) }
+.ride { min-height:53px; padding-left:13px; grid-template-columns:minmax(0,37%) minmax(0,32%) minmax(0,31%) }
+.compact .lcdrun { min-height:49px; padding-block:3px }
+.lcdrun[aria-pressed=true] { background:#121c26 }
+.lcdrun[aria-pressed=true]::before {
+  content:""; position:absolute; left:7px; top:calc(50% - 5px);
+  border:5px solid transparent; border-left:8px solid #fff;
+}
+.departureSign button:not(:disabled):active { background-color:var(--soft) }
 .spec,.rightpair { display:flex; flex-direction:column; min-width:0; justify-content:center; gap:2px }
-.lcdkind,.trainKind { font-size:.97em; font-weight:600; white-space:nowrap; min-width:0 }
-.spec { padding-right:5px }
-.spec small,.pastTag,.remaining,.flags { color:var(--sub); font-size:.77rem; font-weight:400 }
-.travelclock,.timing { display:flex; align-items:baseline; gap:3px; line-height:1.16; white-space:nowrap; min-width:0 }
-.travelclock b,.timing time { font-size:1.62em; font-weight:650; letter-spacing:-.025em; line-height:1.14 }
-.travelclock small,.endName small,.terminal small { font-weight:500; color:var(--sub); font-size:.75em }
-.timediff { display:block; line-height:1.1; width:100%; font-size:.8em }
-.leaving.delayed { flex-wrap:wrap; align-content:center; gap:1px 3px }
-.leaving.delayed b { font-size:1.43em }
+.spec,.trainKind { margin-right:7px }
+.trainKind,.lcdkind { display:block; min-width:0; color:var(--rail-text); white-space:nowrap; font-size:1em; font-weight:700 }
+.lcdkind.short { letter-spacing:.23em }
+.spec small,.pastTag,.remaining,.flags { color:var(--sub); font-size:.74rem; font-weight:400 }
+.travelclock,.timing,.revisedDeparture { display:flex; align-items:baseline; gap:3px; line-height:1.14; min-width:0; white-space:nowrap }
+.leaving,.timing { position:relative; margin-right:5px }
+.revisedDeparture { flex:none }
+.travelclock b,.timing time { font:650 1.71em/1.13 Roboto,"Segoe UI",Arial,sans-serif; letter-spacing:-.03em; font-variant-numeric:tabular-nums }
+.travelclock small,.endName small,.terminal small { color:var(--sub); font-size:.75em; font-weight:500 }
+/* The scheduled time sits to the left so the new time aligns with the other row. */
+.timediff { position:absolute; right:calc(100% + 4px); align-self:center; color:var(--sub); font-size:.76em; font-weight:400; line-height:1.2 }
+.retimed :is(.spec,.trainKind) { margin-right:calc(3.55rem + 1px) }
+.departureSign :is(.delayed b,.delayed time,.delayed small,.adjusted b,.adjusted small,.pairDigits.changed time,.sample,.signal.slight) { color:var(--delay) }
 .rightpair { text-align:right }
-.terminal,.endName { font-weight:650; font-size:1.02em; line-height:1.35; text-align:right; white-space:nowrap }
-.terminal small,.endName small { margin-left:.22em }
-.alight { display:flex; align-items:baseline; gap:.35em; font-weight:500; font-size:.82rem; white-space:nowrap; justify-content:flex-end; line-height:1.4; color:var(--sub) }
+.terminal,.endName { font-weight:700; font-size:1.06em; line-height:1.27; text-align:right; white-space:nowrap }
+.terminal small,.endName small { margin-left:.23em }
+.alight { display:flex; align-items:baseline; gap:.32em; font-weight:500; font-size:.84rem; white-space:nowrap; line-height:1.38; color:var(--sub) }
+.letplace { margin-left:auto; flex:none }
+.wrapLabel { white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
+.alight.wrapLabel { flex-wrap:wrap; justify-content:flex-end; row-gap:0 }
+.wrapLabel .letplace { max-width:100% }
 .arriving { gap:2px; flex:none }
-.arriving b { font-size:1.1em; font-weight:600; letter-spacing:0 }
+.arriving b { font-size:1.13em; font-weight:600; color:#f1f4f7; letter-spacing:0 }
 .arriving small { font-size:.8em }
-.connector { display:flex; align-items:center; gap:10px; font-size:.99rem; min-height:46px; padding:5px 0; position:relative; flex-wrap:wrap }
-.joint { width:22px; align-self:stretch; display:grid; place-items:center }
-.joint::before { content:""; position:absolute; top:0; bottom:0; width:1px; background:var(--rule) }
-.joint span,.stopName::before { box-sizing:border-box; width:11px; height:11px; border-radius:50%; border:2px solid var(--action); background:var(--paper); position:relative }
-.connector .hub { font-size:1.01rem }
-.connector .hubclock { margin-left:auto }
-.walkLink { color:var(--sub); font-size:.83rem }
-.signal { font-style:normal; display:inline-block; flex:none; width:12px; height:12px; align-self:center; position:relative; vertical-align:middle; color:var(--sub) }
-.signal.checked::before { content:""; display:block; position:absolute; width:8px; height:4px; top:2px; border:solid currentColor; border-width:0 0 1.6px 1.6px; transform:rotate(-45deg) }
-.signal.unknown,.signal.slight { border:1.5px dashed currentColor; border-radius:50% }
-.signal.slight { border-style:solid; color:var(--action) }
-.signal.slight::before { content:""; position:absolute; top:1.5px; left:4px; width:2px; height:3px; border:solid currentColor; border-width:0 0 1.2px 1.2px }
 .timing { gap:5px }
-.timing.delayed { gap:3px; flex-wrap:wrap }
-.timing.delayed time { font-size:1.42em }
-.timing small,.timeArrow { font-size:.8em }
+.timing.approaching { color:var(--delay) }
 .flags { grid-column:1/-1; display:flex; gap:8px }
 .flags:empty { display:none }
-.railMap { display:flex; justify-content:space-between; align-items:flex-start; padding:20px 0 14px; font-size:.76rem }
+.signal { font-style:normal; display:inline-block; flex:none; width:12px; height:12px; align-self:center; position:relative; vertical-align:middle; color:var(--sub) }
+.signal.checked::before { content:""; display:block; position:absolute; width:9px; height:5px; top:2px; border:solid currentColor; border-width:0 0 1.7px 1.7px; transform:rotate(-45deg) }
+.signal.unknown,.signal.slight { border:1.5px dashed currentColor; border-radius:50% }
+.signal.slight { border-style:solid }
+.signal.slight::before { content:""; position:absolute; top:1.5px; left:3.5px; width:2px; height:3px; border:solid currentColor; border-width:0 0 1.2px 1.2px }
+.legend { padding:8px 16px }
+.legend p { color:var(--ink) }
+.legend .sample small { margin-right:2px }
+
+/* The line passes through the transfer stop at the centre of the two route marks. */
+.connector { display:flex; align-items:center; gap:10px; min-height:40px; padding:5px 10px 5px 47px; position:relative; flex-wrap:wrap }
+.joint { position:absolute; left:22px; top:0; bottom:0; width:4px; display:grid; place-items:center }
+.joint::before,.joint::after { content:""; position:absolute; inset:0 0 50%; background:var(--before-line) }
+.joint::after { inset:50% 0 0; background:var(--after-line) }
+.joint span { position:absolute; width:13px; height:13px; border-radius:50%; border:2.5px solid var(--ink); background:var(--paper); z-index:1 }
+.connector .hub { font-size:1.04rem }
+.connector .eta { font-size:1.25rem }
+.walkLink { font-size:.82rem; color:var(--sub) }
+.railMap { display:flex; justify-content:space-between; align-items:flex-start; padding:20px 14px 13px; font-size:.78rem; border-top:1px solid var(--line) }
 .stopName { position:relative; padding-top:16px; text-align:center; flex:0 1 auto; min-width:1em; color:var(--sub) }
-.stopName::before { content:""; position:absolute; top:-4px; left:50%; transform:translateX(-50%); width:9px; height:9px; border-color:var(--rule); z-index:1 }
-.stopName:not(:last-child)::after { content:""; position:absolute; background:var(--rule); top:0; height:1px; width:50%; right:0 }
-.stopName.originStop { color:var(--action); font-weight:700 }
-.originStop::before { border-color:var(--action); background:var(--action) }
-.railLink { flex:1 0 20px; position:relative; height:1px; background:var(--rule) }
-.vehicle { display:block; position:absolute; top:-9px; left:50%; transform:translateX(-50%); background:var(--paper); color:var(--action); z-index:2 }
+.stopName::before { content:""; background:var(--paper); position:absolute; top:-4px; left:50%; transform:translateX(-50%); width:10px; height:10px; border-radius:50%; border:2px solid var(--sub); z-index:1; box-sizing:border-box }
+.stopName:not(:last-child)::after,.incoming { content:""; position:absolute; background:var(--rule); top:0; height:2px; width:50%; right:0 }
+.incoming { left:0 }
+.stopName.originStop { color:var(--ink); font-weight:700 }
+.originStop::before { border-color:var(--ink); background:var(--rail) }
+.railLink { flex:1 0 18px; position:relative; height:2px; background:var(--rule) }
+.vehicle { display:block; position:absolute; top:-9px; left:50%; transform:translateX(-50%); background:var(--paper); color:var(--rail-text); z-index:2 }
 .vehicle svg { width:20px; height:20px; display:block }
-#journeyTools { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:.89rem }
+.railLink:has(.vehicle) { background:var(--rail) }
+.departureSign :is(.empty,.noTrack,.looseLabel,.serviceNote,.cancelled,.railWarning) { padding-inline:13px }
+.departureSign :is(.pastSelect,.reveal,.stationEscape) { margin:0; padding:7px 12px; border-top:1px solid var(--line) }
+.departureSign .cancelled { color:#ff9494 }
+#ridePanel .departureSign { padding:0 14px 8px }
+#ridePanel .rideCap { padding:10px 14px; margin-inline:-14px; background:var(--head) }
+#ridePanel .rideCurrent { padding-block:10px; margin:0 }
+#ridePanel .departureSign p { margin:0; padding-block:6px; color:var(--sub) }
+#ridePanel .departureSign .rideRisk { color:var(--delay) }
+#ridePanel .rideActions button { min-height:48px; font-weight:600 }
+#ridePanel .segmentEdit { display:flex; justify-content:flex-start; width:100%; border-top:1px solid var(--line) }
+#journeyTools { margin-block:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:.89rem }
 #travel { flex:1; min-height:46px; min-width:7em; padding:8px }
 #routeAlert svg { width:18px; height:18px; order:-1 }
 #tryLater { text-align:left }
 #newQuery,#fromBoard,#folded,.pastSelect,.reveal,.stationEscape { display:flex; width:100%; justify-content:center; margin-block:6px; font-size:.9rem }
 .empty,.unknownHint,.noTrack,.serviceNote,.looseLabel,.cancelled,.railWarning,#insight { color:var(--sub); font-size:.87rem; padding:12px 0; line-height:1.55; text-align:left }
 #insight,.railWarning { color:var(--action); width:100%; justify-content:space-between }
+#quality:not(.bad)::before { content:""; width:10px; height:10px; border-radius:50%; border:1.4px dashed currentColor }
+#quality.live::before { border-style:solid; background:currentColor; width:7px; height:7px; color:var(--action) }
+#quality.partial::before { border-style:solid; width:12px; height:12px; box-sizing:border-box; border-left-width:6px }
+#quality:focus-visible { outline-offset:-1px }
+#newQuery { color:var(--sub); margin-top:18px }
+#legs:has(.compact) { margin-bottom:8px }
+
+@media(max-width:560px){
+  #legs { margin-inline:calc(12px - var(--edge)) }
+  #journeyTools:not([hidden]) { position:sticky; bottom:var(--nav); z-index:3; padding:6px var(--edge); margin:2px calc(-1 * var(--edge)) 8px; background:var(--paper) }
+  .itinerary .display:has(+ #journeyTools:not([hidden])) .departureSign button { scroll-margin-bottom:calc(var(--nav) + 60px) }
+}
 @media(max-width:375px){
   .modes { gap:12px }
   .rowhead { gap:2px }
   .modes button { font-size:.87rem }
   #clock,#chronological { font-size:.72rem }
   #quality { width:24px }
-  .sighead,.bandButton,.chip { gap:6px; font-size:.91rem }
-  .lcdrun,.ride { font-size:.92rem }
-  .alight { font-size:.76rem }
+  :root[data-size="130"] .modes { flex-basis:100%; gap:1.35rem }
+  :root[data-size="130"] #chronological { margin-right:auto }
+  :root[data-size="130"] #quality { margin-left:auto; margin-right:0 }
+  :root[data-size="130"] #journeyTools:not([hidden]) { position:static }
+  :root[data-size="130"] #routeAlert svg { display:none }
+}
+@container (max-width:320px){
+  .sighead,.bandButton { flex-wrap:wrap; gap:3px 7px }
+  .sighead .desc,.toward { flex-basis:90%; margin-left:0; text-align:left }
+  .scheduleArrow { margin-left:auto }
+}
+@container (max-width:365px){
+  .sighead,.bandButton,.chip { gap:5px; font-size:.91rem }
+  .lcdrun,.ride { font-size:.94rem }
+  .alight { font-size:.77rem }
+}
+@container (max-width:342px){
+  .lcdrun { grid-template-columns:minmax(0,29%) minmax(0,31%) minmax(0,40%); padding-right:9px; padding-left:19px }
+  .retimed :is(.spec,.trainKind) { margin-right:6px }
+  .delayed { flex-direction:column; gap:1px }
+  .timediff { position:static; width:100%; font-size:.75em }
+}
+@container (max-width:400px){
+  :root:is([data-size="115"],[data-size="130"]) .retimed :is(.spec,.trainKind) { margin-right:6px }
+  :root:is([data-size="115"],[data-size="130"]) .delayed { flex-direction:column; gap:1px }
+  :root:is([data-size="115"],[data-size="130"]) .timediff { position:static; width:100%; font-size:.75em }
+}
+@container (max-width:420px){
+  :root:is([data-size="115"],[data-size="130"]) :is(.sighead,.bandButton) { flex-wrap:wrap; gap:3px 7px }
+  :root:is([data-size="115"],[data-size="130"]) :is(.sighead .desc,.toward) { flex-basis:90%; margin-left:0; text-align:left }
+  :root:is([data-size="115"],[data-size="130"]) .scheduleArrow { margin-left:auto }
+}
+@container (min-width:520px){
+  .lcdrun,.ride,.compact .lcdrun { min-height:66px; font-size:1.08rem }
+  .sighead,.bandButton { font-size:1.04rem; padding-block:11px }
+  .alight { font-size:.91rem }
 }
 @media(min-width:560px){
-  .lcdrun,.ride { min-height:68px; font-size:1.08rem }
-  .leaving { position:relative; margin-left:28px }
-  .leaving.delayed { flex-wrap:nowrap; align-items:baseline }
-  .leaving .timediff { position:absolute; right:calc(100% + 6px); align-self:center; width:auto }
-  .retimed .spec { padding-right:38px }
-  #legs { margin-top:18px }
-  .sighead,.bandButton { font-size:1.04rem }
-}
-.incoming { position:absolute; width:50%; left:0; top:0; height:1px; background:var(--rule) }
-#quality:not(.bad)::before { content:""; width:10px; height:10px; border-radius:50%; border:1.4px dashed currentColor }
-#quality.live::before { border-style:solid; background:currentColor; width:7px; height:7px; color:var(--action) }
-#quality.partial::before { border-style:solid; width:12px; height:12px; box-sizing:border-box; border-left-width:6px }
-#quality:focus-visible { outline-offset:-1px }
-#newQuery { color:var(--sub); margin-top:18px }
-#journeyTools { margin-block:20px }
-#legs:has(.compact) { margin-bottom:22px }
-
-/* Leave room for the earlier time without shifting the departure column. */
-@media(min-width:370px) and (max-width:559px){
-  :root:is([data-size="90"],[data-size="100"]) .lcdrun { grid-template-columns:26% 34% minmax(0,1fr) }
-  :root:is([data-size="90"],[data-size="100"]) .leaving { position:relative; margin-left:24px; flex-wrap:nowrap; align-items:baseline }
-  :root:is([data-size="90"],[data-size="100"]) .timediff { position:absolute; right:calc(100% + 4px); align-self:center; width:auto; font-size:.76rem }
-  :root:is([data-size="90"],[data-size="100"]) .retimed .spec { padding-right:28px }
-  :root:is([data-size="90"],[data-size="100"]) .leaving.delayed b { font-size:1.62em }
-}
-@media(max-width:379px){
-  :root:is([data-size="115"],[data-size="130"]) .sighead,
-  :root:is([data-size="115"],[data-size="130"]) .bandButton { flex-wrap:wrap; gap:3px 7px }
-  :root:is([data-size="115"],[data-size="130"]) :is(.sighead .desc,.toward) { flex-basis:90%; margin-left:0; text-align:left }
-  :root:is([data-size="115"],[data-size="130"]) :is(.scheduleArrow,.caret) { margin-left:auto }
-  :root:is([data-size="115"],[data-size="130"]) .rowhead { gap:7px }
-  :root:is([data-size="115"],[data-size="130"]) .modes { gap:15px }
-  :root:is([data-size="115"],[data-size="130"]) .lcdrun { padding-block:10px; grid-template-columns:27% 30% minmax(0,1fr) }
-  :root:is([data-size="115"],[data-size="130"]) .leaving { margin-right:7px }
-  :root:is([data-size="115"],[data-size="130"]) .hubclock { gap:3px }
+  #legs { margin-top:16px }
+  .connector { min-height:54px }
 }

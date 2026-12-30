@@ -57,14 +57,15 @@ legend { padding:0; font-weight:600; margin-bottom:6px }
 .nbTime,.nbTrainText { display:flex; flex-direction:column; align-items:flex-start }
 .nbTrain small,.nbSelect { font-size:.8rem; color:var(--sub); font-weight:400 }
 .nbTime b { font-size:1.24rem }
-.nbLate,.nbActive .nbTime b,.nbSelect { color:var(--action) }
+.nbActive .nbTime b,.nbSelect { color:var(--action) }
+.nbTrain .nbTime .nbLate,.pairDigits.changed time { color:var(--delay) }
 .nbNow { position:sticky; top:0; z-index:1; color:var(--action); border-bottom:1px solid currentColor; padding:8px 0; font-size:.85rem; font-weight:600; background:var(--paper) }
 .nbTools { display:flex; justify-content:space-between; padding-block:6px calc(8px + var(--safe)); border-top:1px solid var(--line); font-size:.9rem }
 @media(max-width:600px){ #nearby[open] { height:100dvh } }
 .stopDetail,.observedRow { min-height:48px; justify-content:space-between }
 .stopDetail strong { font-weight:500 }
 .stopDetail.past,.observedRow small { color:var(--sub) }
-.myStop strong,.present strong,.between,.pairDigits.changed time { color:var(--action); font-weight:700 }
+.myStop strong,.present strong,.between { color:var(--action); font-weight:700 }
 .between { padding:9px 0; font-size:.87rem }
 .pairDigits { display:inline-flex; align-items:baseline; gap:5px; font-size:1.1em; white-space:nowrap }
 .observedRow { flex-wrap:wrap }

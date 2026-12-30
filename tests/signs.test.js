@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {connections,candidatePair,boardHeading} from '../dist/connection.js';
+import {railColor,railText,departureSignal} from '../dist/boards.js';
 import {androidConfig} from '../cloud/android.js';
 
 const now=Date.parse('2026-12-28T07:40:00+09:00');
@@ -70,4 +71,20 @@ test('並行インストール版の通知設定は個別登録時だけ返す',
  assert.equal(androidConfig(req,env).status,503);
  env.FCM_CLIENT_GUIDE42=JSON.stringify({...cfg,packageName:'jp.tacurry.itsumono.guide42'});
  assert.equal((await androidConfig(req,env).json()).enabled,true);
+});
+
+test('発車標は路線記号の色を保ち、暗い路線色を文字に使うときは明るくする',()=>{
+ assert.equal(railColor({color:'#00A8B5'}),'#00A8B5');
+ for(const line of [undefined,{}, {color:'red'},{color:'#000; color:blue'}])
+  assert.equal(railColor(line),'#99aabd');
+ for(const color of ['#000000','#101570','#00A8B5','#eb5c01','#9FB01C','#ffffff']){
+  const [r,g,b]=railText({color}).match(/\d+/g).map(Number);
+  assert.ok(.2126*r+.7152*g+.0722*b>153);
+  assert.ok(Math.max(r,g,b)<=255);
+ }
+});
+test('発車時刻が同じでも定刻、未確認、1分未満の遅れは分ける',()=>{
+ for(const delay of [undefined,null,-1])assert.equal(departureSignal({delay}),'unknown');
+ assert.equal(departureSignal({delay:0}),'checked');
+ assert.equal(departureSignal({delay:0,seconds:35}),'slight');
 });
